@@ -1,0 +1,1088 @@
+--- a/lib/ModernGekko/vendor/dolphin/DolRecomp/src/backend/c_cfg.c
++++ b/lib/ModernGekko/vendor/dolphin/DolRecomp/src/backend/c_cfg.c
+@@ -2,6 +2,7 @@
+ 
+ #include "backend/c_cfg.h"
+ 
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -416,3 +417,297 @@
+ bool c_inst_preserves_msr(const PPCInst* inst) {
+     return instruction_is_pc_transparent(inst) || instruction_is_int_memory(inst);
+ }
++
++u8 c_cr_writes(const PPCInst* inst) {
++    switch (inst->op) {
++    case PPC_OP_CMPI: case PPC_OP_CMPLI: case PPC_OP_CMP: case PPC_OP_CMPL:
++    case PPC_OP_FCMPU: case PPC_OP_FCMPO:
++    case PPC_OP_PS_CMPU0: case PPC_OP_PS_CMPO0: case PPC_OP_PS_CMPU1: case PPC_OP_PS_CMPO1:
++    case PPC_OP_MCRF:
++        return (u8)(1u << inst->crfD);
++    case PPC_OP_ADDIC_DOT: case PPC_OP_ANDI: case PPC_OP_ANDIS:
++        return 1u;
++    case PPC_OP_MTCRF: {
++        u8 fields = 0;
++        for (u32 f = 0; f < 8; ++f)
++            fields |= (inst->crm >> (7u - f) & 1u) << f;
++        return fields;
++    }
++    default:
++        if (inst->rc && ((inst->op >= PPC_OP_ADD && inst->op <= PPC_OP_RLWIMI) ||
++                         (inst->op >= PPC_OP_MULLW && inst->op <= PPC_OP_DIVWUO)))
++            return 1u;
++        return 0;
++    }
++}
++
++u8 c_cr_touches(const PPCInst* inst) {
++    switch (inst->op) {
++    case PPC_OP_CRAND: case PPC_OP_CRANDC: case PPC_OP_CREQV: case PPC_OP_CRNAND:
++    case PPC_OP_CRNOR: case PPC_OP_CROR: case PPC_OP_CRORC: case PPC_OP_CRXOR:
++        return (u8)(1u << (inst->rD >> 2));  // one bit of the field
++    case PPC_OP_STWCX:
++        return 1u;
++    case PPC_OP_MCRXR: case PPC_OP_MCRFS:
++        return (u8)(1u << inst->crfD);
++    case PPC_OP_UNKNOWN: case PPC_OP_SC: case PPC_OP_RFI:
++        return 0xFFu;
++    default:
++        // Record forms not listed in c_cr_writes: cr0 (integer) or cr1 (floating point).
++        return (u8)(c_cr_writes(inst) | (inst->rc ? 3u : 0));
++    }
++}
++
++u8 c_cr_reads(const PPCInst* inst) {
++    if (inst->embedded_data)
++        return 0;  // emitted as nothing
++    switch (inst->op) {
++    case PPC_OP_BC: case PPC_OP_BCLR: case PPC_OP_BCCTR:
++        return (inst->bo & 0x10u) ? 0 : (u8)(1u << (inst->bi >> 2));
++    case PPC_OP_CRAND: case PPC_OP_CRANDC: case PPC_OP_CREQV: case PPC_OP_CRNAND:
++    case PPC_OP_CRNOR: case PPC_OP_CROR: case PPC_OP_CRORC: case PPC_OP_CRXOR:
++        // crclr/crset give the same result whatever was there. The other bits of the target
++        // field stay as they are: neither read nor written.
++        if (inst->rA == inst->rB && (inst->op == PPC_OP_CRXOR || inst->op == PPC_OP_CREQV))
++            return 0;
++        return (u8)((1u << (inst->rA >> 2)) | (1u << (inst->rB >> 2)));
++    case PPC_OP_MCRF:
++        return (u8)(1u << inst->crfS);
++    case PPC_OP_MFCR: case PPC_OP_UNKNOWN:
++        return 0xFFu;
++    default:
++        return 0;
++    }
++}
++
++static bool branch_always(const PPCInst* inst) {
++    return (inst->op != PPC_OP_BC && inst->op != PPC_OP_BCLR && inst->op != PPC_OP_BCCTR) ||
++           (inst->bo & 0x14u) == 0x14u;
++}
++
++// May the instruction use the register? Only plain prologue instructions are known not to.
++static bool uses_gpr(const PPCInst* inst, u8 reg) {
++    if (inst->embedded_data)
++        return true;
++    switch (inst->op) {
++    case PPC_OP_STMW:
++        return inst->rS <= reg || inst->rA == reg;
++    case PPC_OP_STFD:
++        return inst->rA == reg;
++    case PPC_OP_STW: case PPC_OP_OR: case PPC_OP_ADDI: case PPC_OP_ADDIS: case PPC_OP_LWZ:
++        return inst->rA == reg || inst->rS == reg || inst->rB == reg || inst->rD == reg;
++    default:
++        return true;
++    }
++}
++
++static bool is_branch(const PPCInst* inst) {
++    return inst->op == PPC_OP_B || inst->op == PPC_OP_BC || inst->op == PPC_OP_BCLR ||
++           inst->op == PPC_OP_BCCTR || inst->op == PPC_OP_RFI || inst->op == PPC_OP_SC;
++}
++
++// Straight from the stack frame's creation, nothing compared or called yet?
++static bool in_prologue(const PPCInst* const* insts, u32 i) {
++    for (u32 k = 0; k < 60u && i-- > 0;) {
++        const PPCInst* inst = insts[i];
++        if (!inst || inst->embedded_data)
++            return false;
++        if (inst->op == PPC_OP_STWU && inst->rA == 1)
++            return true;
++        if (c_cr_touches(inst) || inst->op == PPC_OP_B || inst->op == PPC_OP_BC ||
++            inst->op == PPC_OP_BCLR || inst->op == PPC_OP_BCCTR)
++            return false;
++        ++k;
++    }
++    return false;
++}
++
++// mfcr by what the next instruction does with the value.
++static u8 mfcr_reads(const PPCInst* inst, const PPCInst* next) {
++    switch (next->op) {
++    case PPC_OP_STW:
++    case PPC_OP_STMW:
++    case PPC_OP_MTSPR:
++        if (next->op == PPC_OP_STMW ? next->rS > inst->rD : next->rS != inst->rD)
++            return 0xFFu;
++        // Saved to be put back later (prologue, context switch, exception entry): matters only
++        // to the code it is put back for, whose own needs are already counted there; the ABI
++        // makes a function preserve cr2-cr4.
++        return 0x1Cu;
++    case PPC_OP_RLWINM: {
++        // One bit picked out: "mfcr r0; rlwinm r0, r0, ..."
++        if (next->rS != inst->rD || next->rA != inst->rD || next->mb > next->me)
++            return 0xFFu;
++        u8 fields = 0;
++        for (u32 bit = next->mb; bit <= next->me; ++bit)
++            fields |= (u8)(1u << (((bit + next->sh) & 31u) >> 2));
++        return fields;
++    }
++    default:
++        return 0xFFu;
++    }
++}
++
++bool c_cr_liveness(const PPCInst* const* insts, u32 address, u32 count, u8* live_out) {
++    // Low byte: read as a condition. High byte: only copied by an mfcr of the whole register,
++    // which counts inside the function but not across calls, where cr0, cr1 and cr5-cr7 hold
++    // nothing a function could rely on.
++    u16* live_in = (u16*)calloc(count + 1u, sizeof(*live_in));
++    u8* kind = (u8*)calloc(count + 1u, 1);  // 1: called, 2: jumped to
++    // Hand-written routines may return a result in cr0, so what callers read after a call is
++    // tracked per routine: owner = first instruction of it, need = read by its direct callers.
++    u32* owner = (u32*)calloc(count + 1u, sizeof(*owner));
++    u8* need = (u8*)calloc(count + 1u, 1);
++    u8* ends = (u8*)calloc(count + 1u, 1);  // the instruction before never runs on into this one
++    if (!live_in || !kind || !owner || !need || !ends) {
++        free(live_in);
++        free(kind);
++        free(owner);
++        free(need);
++        free(ends);
++        return false;
++    }
++#define CR_TARGET(i) ((insts[i]->branch_target - address) / 4u)
++#define CR_INSIDE(i) (insts[i]->branch_target >= address && CR_TARGET(i) < count)
++    for (u32 i = 0; i < count; ++i) {
++        if (insts[i] && !insts[i]->embedded_data &&
++            (insts[i]->op == PPC_OP_B || insts[i]->op == PPC_OP_BC) && CR_INSIDE(i))
++            kind[CR_TARGET(i)] |= insts[i]->lk ? 1u : 2u;
++    }
++    for (u32 i = 0; i < count; ++i) {
++        const PPCInst* before = i ? insts[i - 1u] : NULL;
++        bool after_end = !before || before->embedded_data ||
++                         (!before->lk && branch_always(before) &&
++                          (before->op == PPC_OP_B || before->op == PPC_OP_BCLR ||
++                           before->op == PPC_OP_BCCTR || before->op == PPC_OP_RFI));
++        ends[i] = after_end;
++        owner[i] = (kind[i] & 1u) || (after_end && !kind[i]) ? i : owner[i - 1u];
++    }
++    live_in[count] = 0xFFFFu;
++    // An unknown callee may read cr1 (varargs) and saves cr2-cr4; a caller keeps cr2-cr4.
++    // Direct calls are followed exactly; these two are for calls through pointers, which only
++    // C code makes. DOLRECOMP_CR_STATS=1 lists the places that would contradict them.
++    const u8 at_call = 0x1Eu;
++    const u8 at_return = 0x1Cu;
++    for (bool changed = true; changed;) {
++        changed = false;
++        for (u32 i = count; i-- > 0;) {
++            const PPCInst* inst = insts[i];
++            u16 out = live_in[i + 1u];
++            if (!inst || inst->embedded_data) {
++                u16 all = inst ? out : 0xFFFFu;
++                changed |= live_in[i] != all;
++                live_in[i] = all;
++                live_out[i] = (u8)(all | all >> 8);
++                continue;
++            }
++            u16 target = inst->op == PPC_OP_B || inst->op == PPC_OP_BC ?
++                            (CR_INSIDE(i) ? live_in[CR_TARGET(i)] : at_call) : 0;
++            bool always = branch_always(inst);
++            switch (inst->op) {
++            case PPC_OP_B:
++            case PPC_OP_BC:
++                // Fields read after a direct call reach back through the callee (its `need`):
++                // they are live here only if it can return without writing them.
++                if (inst->lk)
++                    target = (u16)((target & 0xFFu) | (out & 0x1C00u));
++                out = (u16)(target | (always && (!inst->lk || CR_INSIDE(i)) ? 0 : out));
++                break;
++            case PPC_OP_BCLR:
++            case PPC_OP_BCCTR:
++                if (inst->lk)
++                    out |= at_call;
++                else
++                    // bctr: a switch (at_call covers labels only reachable that way), a tail call
++                    // or a longjmp-like exit.
++                    out = (u16)(at_return | need[owner[i]] | (inst->op == PPC_OP_BCCTR ? at_call : 0) | (always ? 0 : out));
++                break;
++            case PPC_OP_RFI:
++                // Back to interrupted code, with CR put back by mtcrf (always emitted), or used
++                // as a return that also switches MSR.
++                out = at_return;
++                break;
++            default:
++                break;
++            }
++            bool direct = (inst->op == PPC_OP_B || inst->op == PPC_OP_BC) && CR_INSIDE(i);
++            // What the callee returns to, or what a tail jump / running on into the next
++            // routine hands down.
++            if (direct) {
++                u8* callee = &need[owner[CR_TARGET(i)]];
++                u8 wanted = (u8)(*callee | (inst->lk ? (u8)live_in[i + 1u] : need[owner[i]]));
++                changed |= wanted != *callee;
++                *callee = wanted;
++            }
++            if (i + 1u < count && !ends[i + 1u] && owner[i + 1u] != owner[i] && need[owner[i]] & ~need[owner[i + 1u]]) {
++                need[owner[i + 1u]] |= need[owner[i]];
++                changed = true;
++            }
++            u16 reads = c_cr_reads(inst);
++            if (inst->op == PPC_OP_MFCR && i + 1u < count && insts[i + 1u]) {
++                // GCC prologues store the copy a few instructions later: skip what ignores it.
++                u32 n = i + 1u;
++                while (n < i + 40u && n + 1u < count && insts[n + 1u] && !uses_gpr(insts[n], inst->rD) &&
++                       !is_branch(insts[n]))
++                    ++n;
++                // No user found on the straight path: it may be kept in a register across calls.
++                reads = uses_gpr(insts[n], inst->rD) && !is_branch(insts[n]) ?
++                            mfcr_reads(inst, insts[n]) : 0xFFu;
++                // GCC also parks a condition on the stack in the middle of a function.
++                if (insts[n]->op != PPC_OP_MTSPR && reads == 0x1Cu && !in_prologue(insts, i))
++                    reads = 0xFFu;
++                if (reads == 0xFFu)
++                    reads = 0xFF00u;
++            }
++            u16 kept = (u16)(0xFFFFu ^ c_cr_writes(inst) * 0x0101u);
++            u16 in = (u16)(reads | (out & kept));
++            changed |= in != live_in[i] || (u8)(out | out >> 8) != live_out[i];
++            live_in[i] = in;
++            live_out[i] = (u8)(out | out >> 8);
++        }
++    }
++#undef CR_TARGET
++#undef CR_INSIDE
++    if (getenv("DOLRECOMP_CR_STATS")) {
++        u32 defs = 0, dead = 0;
++        for (u32 i = 0; i < count; ++i) {
++            u8 w = insts[i] && !insts[i]->embedded_data ? c_cr_writes(insts[i]) : 0;
++            defs += w != 0;
++            dead += w != 0 && (w & live_out[i]) == 0;
++        }
++        fprintf(stderr, "cr: compares=%u never read=%u\n", defs, dead);
++        for (u32 i = 0; i < count; ++i) {
++            const PPCInst* inst = insts[i];
++            if (!inst || inst->embedded_data)
++                continue;
++            if (owner[i] == i && !kind[i] && (live_in[i] & 0xFFu & ~at_call))
++                fprintf(stderr, "cr: %08X is entered with %02x read\n", address + i * 4u, live_in[i] & 0xFFu & ~at_call);
++            if (inst->lk && !((inst->op == PPC_OP_B || inst->op == PPC_OP_BC) &&
++                              inst->branch_target >= address &&
++                              (inst->branch_target - address) / 4u < count) &&
++                (live_in[i + 1u] & 0xFFu & ~at_return))
++                fprintf(stderr, "cr: %08X reads %02x after a call\n", address + i * 4u, live_in[i + 1u] & 0xFFu & ~at_return);
++        }
++    }
++    free(live_in);
++    free(kind);
++    free(owner);
++    free(need);
++    free(ends);
++    return true;
++}
++
++static const u8* s_cr_live;
++static u32 s_cr_address;
++static u32 s_cr_count;
++
++void c_function_cfg_set_cr_live(const u8* live_out, u32 address, u32 count) {
++    s_cr_live = live_out;
++    s_cr_address = address;
++    s_cr_count = live_out ? count : 0;
++}
++
++u8 c_cr_live_after(u32 address) {
++    u32 index = (address - s_cr_address) / 4u;
++    return address >= s_cr_address && index < s_cr_count ? s_cr_live[index] : 0xFFu;
++}
+--- a/lib/ModernGekko/vendor/dolphin/DolRecomp/src/backend/c_cfg.h
++++ b/lib/ModernGekko/vendor/dolphin/DolRecomp/src/backend/c_cfg.h
+@@ -25,6 +25,15 @@
+ // itself, and without an entry there every pass falls back to single-stepping. `flags` has one
+ // byte per instruction from `address` on; set before worker emission, NULL to clear.
+ void c_function_cfg_set_branch_targets(const u8* flags, u32 address, u32 count);
++// Condition-register liveness over a whole code section: which CR fields (bit n = cr<n>) a later
++// instruction may still read after each instruction. A field nobody reads need not be computed.
++// Loops, calls and returns are followed; what cannot be followed counts as reading everything.
++bool c_cr_liveness(const PPCInst* const* insts, u32 address, u32 count, u8* live_out);
++void c_function_cfg_set_cr_live(const u8* live_out, u32 address, u32 count);
++u8 c_cr_live_after(u32 address);  // 0xFF (all) without a table
++u8 c_cr_reads(const PPCInst* inst);
++u8 c_cr_writes(const PPCInst* inst);  // fields replaced completely
++u8 c_cr_touches(const PPCInst* inst);  // fields changed in any way
+ void c_function_cfg_destroy(CFunctionCFG* cfg);
+ 
+ bool c_function_cfg_contains(const CFunctionCFG* cfg, u32 function_address,
+--- a/lib/ModernGekko/vendor/dolphin/DolRecomp/src/backend/emitter.c
++++ b/lib/ModernGekko/vendor/dolphin/DolRecomp/src/backend/emitter.c
+@@ -26,14 +26,51 @@
+     return mask;
+ }
+ 
++// What to do with the condition register at each instruction of the function being emitted
++// (per worker thread). Without a plan every compare writes CR and every branch reads it.
++enum {
++    CR_SKIP = 1,      // compare: nobody reads the CR field, do not write it
++    CR_KEEP = 2,      // compare: a branch below tests the operands, keep them in locals
++    CR_SIGNED = 4,    // branch: test the kept operands instead of CR
++    CR_UNSIGNED = 8,
++    CR_FLOAT = 16,
++};
++static _Thread_local const u8* s_cr_plan;
++static _Thread_local u32 s_cr_plan_address;
++static _Thread_local u32 s_cr_plan_count;
++static _Thread_local u8 s_cr_now;  // plan of the instruction being emitted
++
++static void cr_plan_select(const PPCInst* inst) {
++    u32 index = (inst->address - s_cr_plan_address) / 4u;
++    s_cr_now = s_cr_plan && inst->address >= s_cr_plan_address && index < s_cr_plan_count ?
++                   s_cr_plan[index] : 0;
++}
++
++#define CR_LOCALS "    u32 cmp_a = 0, cmp_b = 0; f64 fcmp_a = 0, fcmp_b = 0;\n" \
++                  "    (void)cmp_a; (void)cmp_b; (void)fcmp_a; (void)fcmp_b;\n"
++
++static void emit_cr_result(FILE* out, u8 crf, const char* type, const char* lhs, const char* rhs) {
++    u32 shift = cr_field_shift(crf);
++    if (s_cr_now & CR_KEEP) {
++        fprintf(out, "        cmp_a = (u32)(%s);\n", lhs);
++        fprintf(out, "        cmp_b = (u32)(%s);\n", rhs);
++    }
++    if (s_cr_now & CR_SKIP)
++        return;
++    fprintf(out, "        %s val_a = (%s)(%s);\n", type, type, lhs);
++    fprintf(out, "        %s val_b = (%s)(%s);\n", type, type, rhs);
++    fprintf(out, "        u32 cr_bits = val_a < val_b ? 0x8u : val_a > val_b ? 0x4u : 0x2u;\n");
++    fprintf(out, "        cr_bits |= ctx->xer >> 31;\n");
++    fprintf(out, "        ctx->cr = (ctx->cr & 0x%08Xu) | (cr_bits << %u);\n",
++            ~(0xFu << shift), shift);
++}
++
+ static void emit_set_cr0_from_gpr(FILE* out, u8 reg) {
+-    fprintf(out, "        u32 cr_bits = 0;\n");
+-    fprintf(out, "        s32 cr_value = (s32)ctx->gpr[%u];\n", reg);
+-    fprintf(out, "        if (cr_value < 0)  cr_bits |= 0x8u;\n");
+-    fprintf(out, "        if (cr_value > 0)  cr_bits |= 0x4u;\n");
+-    fprintf(out, "        if (cr_value == 0) cr_bits |= 0x2u;\n");
+-    fprintf(out, "        cr_bits |= (ctx->xer >> 31) & 1u;\n");
+-    fprintf(out, "        ctx->cr = (ctx->cr & 0x0FFFFFFFu) | (cr_bits << 28);\n");
++    char lhs[32];
++    snprintf(lhs, sizeof(lhs), "ctx->gpr[%u]", reg);
++    fprintf(out, "        {\n");
++    emit_cr_result(out, 0, "s32", lhs, "0");
++    fprintf(out, "        }\n");
+ }
+ 
+ static void emit_set_cr1_from_fpscr(FILE* out) {
+@@ -41,34 +78,35 @@
+ }
+ 
+ static void emit_compare_s32(FILE* out, u8 crf, const char* lhs, const char* rhs) {
+-    u32 shift = cr_field_shift(crf);
+-
+     fprintf(out, "    {\n");
+-    fprintf(out, "        s32 val_a = (s32)(%s);\n", lhs);
+-    fprintf(out, "        s32 val_b = (s32)(%s);\n", rhs);
+-    fprintf(out, "        u32 cr_bits = 0;\n");
+-    fprintf(out, "        if (val_a < val_b)  cr_bits |= 0x8u;\n");
+-    fprintf(out, "        if (val_a > val_b)  cr_bits |= 0x4u;\n");
+-    fprintf(out, "        if (val_a == val_b) cr_bits |= 0x2u;\n");
+-    fprintf(out, "        cr_bits |= (ctx->xer >> 31) & 1u;\n");
+-    fprintf(out, "        ctx->cr = (ctx->cr & ~(0xFu << %u)) | (cr_bits << %u);\n",
+-            shift, shift);
++    emit_cr_result(out, crf, "s32", lhs, rhs);
+     fprintf(out, "    }\n");
+ }
+ 
+ static void emit_compare_u32(FILE* out, u8 crf, const char* lhs, const char* rhs) {
+-    u32 shift = cr_field_shift(crf);
++    fprintf(out, "    {\n");
++    emit_cr_result(out, crf, "u32", lhs, rhs);
++    fprintf(out, "    }\n");
++}
+ 
++// Ordinary numbers are compared inline; NaNs (FPSCR exceptions) go through the runtime.
++static void emit_compare_float(FILE* out, u8 crf, const char* bank, u8 ra, u8 rb, bool ordered) {
++    u32 shift = cr_field_shift(crf);
+     fprintf(out, "    {\n");
+-    fprintf(out, "        u32 val_a = (u32)(%s);\n", lhs);
+-    fprintf(out, "        u32 val_b = (u32)(%s);\n", rhs);
+-    fprintf(out, "        u32 cr_bits = 0;\n");
+-    fprintf(out, "        if (val_a < val_b)  cr_bits |= 0x8u;\n");
+-    fprintf(out, "        if (val_a > val_b)  cr_bits |= 0x4u;\n");
+-    fprintf(out, "        if (val_a == val_b) cr_bits |= 0x2u;\n");
+-    fprintf(out, "        cr_bits |= (ctx->xer >> 31) & 1u;\n");
+-    fprintf(out, "        ctx->cr = (ctx->cr & ~(0xFu << %u)) | (cr_bits << %u);\n",
+-            shift, shift);
++    fprintf(out, "        f64 val_a = ctx->%s[%u];\n", bank, ra);
++    fprintf(out, "        f64 val_b = ctx->%s[%u];\n", bank, rb);
++    if (s_cr_now & CR_KEEP)
++        fprintf(out, "        fcmp_a = val_a; fcmp_b = val_b;\n");
++    fprintf(out, "#ifdef GXRUNTIME_NO_FPRF\n");
++    fprintf(out, "        if (__builtin_expect(!__builtin_isunordered(val_a, val_b), 1)) {\n");
++    if (!(s_cr_now & CR_SKIP)) {
++        fprintf(out, "            u32 cr_bits = val_a < val_b ? 0x8u : val_a > val_b ? 0x4u : 0x2u;\n");
++        fprintf(out, "            ctx->cr = (ctx->cr & 0x%08Xu) | (cr_bits << %u);\n",
++                ~(0xFu << shift), shift);
++    }
++    fprintf(out, "        } else\n");
++    fprintf(out, "#endif\n");
++    fprintf(out, "        ppc_fcmp(ctx, %u, val_a, val_b, %s);\n", crf, ordered ? "true" : "false");
+     fprintf(out, "    }\n");
+ }
+ 
+@@ -88,9 +126,7 @@
+ }
+ 
+ static void emit_fcompare(FILE* out, const PPCInst* inst) {
+-    fprintf(out, "    ppc_fcmp(ctx, %u, ctx->fpr[%u], ctx->fpr[%u], %s);\n",
+-            inst->crfD, inst->rA, inst->rB,
+-            inst->op == PPC_OP_FCMPO ? "true" : "false");
++    emit_compare_float(out, inst->crfD, "fpr", inst->rA, inst->rB, inst->op == PPC_OP_FCMPO);
+ }
+ 
+ static void emit_dform_ea(FILE* out, u8 ra, s16 simm, bool update) {
+@@ -305,6 +341,17 @@
+ 
+     if (!cond_ignored) {
+         u32 mask = 0x80000000u >> bi;
++        static const char* const tests[4] = {"<", ">", "==", ""};
++        const char* wanted = ((bo >> 3) & 1u) ? "true" : "false";
++        if ((s_cr_now & CR_FLOAT) && (bi & 3u) == 3u)
++            fprintf(out, "        bool cr_ok = ((__builtin_isunordered(fcmp_a, fcmp_b) != 0) == %s);\n", wanted);
++        else if (s_cr_now & CR_FLOAT)
++            fprintf(out, "        bool cr_ok = ((fcmp_a %s fcmp_b) == %s);\n", tests[bi & 3u], wanted);
++        else if (s_cr_now & (CR_SIGNED | CR_UNSIGNED))
++            fprintf(out, "        bool cr_ok = (((%s)cmp_a %s (%s)cmp_b) == %s);\n",
++                    (s_cr_now & CR_SIGNED) ? "s32" : "u32", tests[bi & 3u],
++                    (s_cr_now & CR_SIGNED) ? "s32" : "u32", wanted);
++        else
+         fprintf(out, "        bool cr_ok = (((ctx->cr & 0x%08Xu) != 0) == %s);\n",
+                 mask, ((bo >> 3) & 1u) ? "true" : "false");
+     } else {
+@@ -557,6 +604,15 @@
+         "\n"
+         // Preserve the PPC bit-level single conversion, including denormals.
+         "static inline __attribute__((always_inline)) f64 dolrecomp_f32_from_bits(u32 bits) {\n"
++        "#if defined(__x86_64__)\n"
++        "    /* cvtss2sd is exact here: any normal number or zero */\n"
++        "    if (__builtin_expect((bits & 0x7F800000u) - 0x00800000u < 0x7F000000u ||\n"
++        "                         (bits << 1) == 0, 1)) {\n"
++        "        f32 single;\n"
++        "        memcpy(&single, &bits, sizeof(single));\n"
++        "        return (f64)single;\n"
++        "    }\n"
++        "#endif\n"
+         "    u64 x = bits;\n"
+         "    u64 exp = (x >> 23) & 0xFFu;\n"
+         "    u64 frac = x & 0x007FFFFFu;\n"
+@@ -680,6 +736,7 @@
+                                         bool route_local_returns) {
+     char disasm[64];
+     ppc_disasm(disasm, sizeof(disasm), inst);
++    cr_plan_select(inst);
+     fprintf(out, "    // %08X: %s\n", inst->address, disasm);
+ 
+     if (inst->embedded_data) {
+@@ -1486,9 +1543,7 @@
+         bool lane1 = inst->op == PPC_OP_PS_CMPU1 || inst->op == PPC_OP_PS_CMPO1;
+         bool ordered = inst->op == PPC_OP_PS_CMPO0 || inst->op == PPC_OP_PS_CMPO1;
+         const char* bank = lane1 ? "ps1" : "fpr";
+-        fprintf(out, "    ppc_fcmp(ctx, %u, ctx->%s[%u], ctx->%s[%u], %s);\n",
+-                inst->crfD, bank, inst->rA, bank, inst->rB,
+-                ordered ? "true" : "false");
++        emit_compare_float(out, inst->crfD, bank, inst->rA, inst->rB, ordered);
+         break;
+     }
+ 
+@@ -1974,6 +2029,7 @@
+ 
+     fprintf(out, "static void loop_%08X(CPUState* __restrict ctx) {\n", loop_address);
+     fprintf(out, "    DOLRECOMP_RAM_LOCAL\n");
++    fprintf(out, CR_LOCALS);
+     fprintf(out, "label_%08X:\n", loop_address);
+     fprintf(out, "    ctx->downcount -= %u;\n", cfg->block_cycles[first]);
+     for (u32 i = first; i <= last; ++i) {
+@@ -1988,6 +2044,77 @@
+     fprintf(out, "}\n\n");
+ }
+ 
++// A branch leaves only for its target or the next instruction, never to be resumed at itself.
++static bool is_branch(const PPCInst* inst) {
++    return inst->op == PPC_OP_B || inst->op == PPC_OP_BC || inst->op == PPC_OP_BCLR ||
++           inst->op == PPC_OP_BCCTR;
++}
++
++static u8 cr_branch_kind(const PPCInst* inst) {
++    switch (inst->op) {
++    case PPC_OP_CMPLI: case PPC_OP_CMPL:
++        return CR_UNSIGNED;
++    case PPC_OP_FCMPU: case PPC_OP_FCMPO:
++    case PPC_OP_PS_CMPU0: case PPC_OP_PS_CMPO0: case PPC_OP_PS_CMPU1: case PPC_OP_PS_CMPO1:
++        return CR_FLOAT;
++    case PPC_OP_MCRF: case PPC_OP_MTCRF:
++        return 0;
++    default:
++        return c_cr_writes(inst) ? CR_SIGNED : 0;
++    }
++}
++
++// Join each conditional branch with the compare that feeds it when both lie in one stretch that
++// can only be entered at its top, and drop CR writes nobody reads (c_cr_liveness).
++// DOLRECOMP_C_CR_PLAN=0 turns it off.
++static u8* build_cr_plan(const CFunctionCFG* cfg, const PPCInst* insts, u32 count) {
++    const char* option = getenv("DOLRECOMP_C_CR_PLAN");
++    if (option && option[0] == '0')
++        return NULL;
++    u8* plan = (u8*)calloc(count ? count : 1u, 1);
++    if (!plan)
++        return NULL;
++    for (u32 i = 0; i < count; ++i) {
++        if (!insts[i].embedded_data && cr_branch_kind(&insts[i]) &&
++            (c_cr_writes(&insts[i]) & c_cr_live_after(insts[i].address)) == 0)
++            plan[i] = CR_SKIP;
++    }
++    for (u32 i = 0; i < count; ++i) {
++        u8 field = is_branch(&insts[i]) && !insts[i].embedded_data ? c_cr_reads(&insts[i]) : 0;
++        bool read_between = false;
++        u32 j = i;
++        if (!field)
++            continue;
++        while (j > 0 && !cfg->leaders[j] && !cfg->entries[j]) {
++            --j;
++            if (c_cr_writes(&insts[j]) & field)
++                break;
++            // One bit changed (cror after a float compare): the operands no longer tell.
++            if (insts[j].embedded_data || (c_cr_touches(&insts[j]) & field)) {
++                j = i;
++                break;
++            }
++            read_between |= (c_cr_reads(&insts[j]) & field) != 0;
++            // The operand locals are shared: only the last compare before the branch has them.
++            if (cr_branch_kind(&insts[j])) {
++                j = i;
++                break;
++            }
++        }
++        if (j == i || insts[j].embedded_data || !(c_cr_writes(&insts[j]) & field))
++            continue;
++        u8 kind = cr_branch_kind(&insts[j]);
++        // cr*[so] of an integer compare comes from XER, not from the operands.
++        if (!kind || (kind != CR_FLOAT && (insts[i].bi & 3u) == 3u))
++            continue;
++        plan[i] |= kind;
++        plan[j] |= CR_KEEP;
++        if (!read_between && (c_cr_live_after(insts[i].address) & field) == 0)
++            plan[j] |= CR_SKIP;
++    }
++    return plan;
++}
++
+ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr) {
+     u32 func_end = func_addr + count * 4u;
+     CFunctionCFG cfg;
+@@ -2002,12 +2129,6 @@
+     for (u32 i = 0; i < count; ++i)
+         has_local_returns |= cfg.return_targets[i] != 0;
+ 
+-    for (u32 i = 0; i < count; ++i) {
+-        if (cfg.loop_ends[i] != UINT32_MAX)
+-            emit_counted_loop(out, insts, &cfg, func_addr, func_end, i,
+-                              cfg.loop_ends[i]);
+-    }
+-
+     // Sparse entries: only an instruction whose emitted code can leave the function (a
+     // `return`: branches, FP-unavailable checks, fallbacks) needs a resume label after it.
+     // Decided from the code itself, by emitting each instruction once into memory.
+@@ -2035,7 +2156,7 @@
+             }
+         }
+         for (u32 i = 1; i < count; ++i)
+-            cfg.entries[i] |= !exits || exits[i] || exits[i - 1u];
++            cfg.entries[i] |= !exits || (exits[i] && !is_branch(&insts[i])) || exits[i - 1u];
+         free(exits);
+     }
+     // Place the FP-available checks exactly as the emission loop below will; a check returns
+@@ -2051,8 +2172,19 @@
+     }
+     s_fp_checked = false;
+ 
++    u8* plan = build_cr_plan(&cfg, insts, count);
++    s_cr_plan = plan;
++    s_cr_plan_address = func_addr;
++    s_cr_plan_count = plan ? count : 0;
++    for (u32 i = 0; i < count; ++i) {
++        if (cfg.loop_ends[i] != UINT32_MAX)
++            emit_counted_loop(out, insts, &cfg, func_addr, func_end, i,
++                              cfg.loop_ends[i]);
++    }
++
+     fprintf(out, "void func_%08X(CPUState* __restrict ctx) {\n", func_addr);
+     fprintf(out, "    DOLRECOMP_RAM_LOCAL\n");
++    fprintf(out, CR_LOCALS);
+     fprintf(out, "    switch (ctx->pc) {\n");
+     bool sparse_entries = false;
+     for (u32 i = 0; i < count; i++) {
+@@ -2115,6 +2247,9 @@
+         fprintf(out, "    }\n");
+     }
+     fprintf(out, "}\n\n");
++    s_cr_plan = NULL;
++    s_cr_plan_count = 0;
++    free(plan);
+     c_function_cfg_destroy(&cfg);
+     return true;
+ }
+--- a/lib/ModernGekko/vendor/dolphin/DolRecomp/src/app/pipeline.c
++++ b/lib/ModernGekko/vendor/dolphin/DolRecomp/src/app/pipeline.c
+@@ -1445,8 +1445,19 @@
+             }
+         }
+         c_function_cfg_set_branch_targets(targets, target_base, target_count);
++        const PPCInst** by_address = (const PPCInst**)calloc(target_count ? target_count : 1u, sizeof(*by_address));
++        u8* cr_live = (u8*)calloc(target_count ? target_count : 1u, 1);
++        for (u32 j = 0; by_address && j < section_job_count; ++j) {
++            for (u32 k = 0; k < chunk_jobs[j].count; ++k)
++                by_address[(chunk_jobs[j].func_addr - target_base) / 4u + k] = &chunk_jobs[j].insts[k];
++        }
++        if (by_address && cr_live && c_cr_liveness(by_address, target_base, target_count, cr_live))
++            c_function_cfg_set_cr_live(cr_live, target_base, target_count);
+         int chunks_ok = run_chunk_jobs(chunk_jobs, section_job_count, jobs);
+         c_function_cfg_set_branch_targets(NULL, 0, 0);
++        c_function_cfg_set_cr_live(NULL, 0, 0);
++        free((void*)by_address);
++        free(cr_live);
+         free(targets);
+         if (!chunks_ok) {
+             smc_analysis_free(&smc);
+--- a/lib/ModernGekko/vendor/dolphin/GXRuntime/include/core/cpu.h
++++ b/lib/ModernGekko/vendor/dolphin/GXRuntime/include/core/cpu.h
+@@ -307,7 +307,9 @@
+ #ifdef GXRUNTIME_GC_FAST_MEM
+ /* Variants taking the RAM base as an argument: DolRecomp's generated code keeps it in a local
+  * (dolrecomp_ram), which survives the slow-path calls, instead of reloading cpu->ram. */
+-#define GX_RB_OFFSET(addr) (((addr) & ~0x40000000u) - 0x80000000u)
++/* Cached addresses only (one subtract, one compare). The uncached mirror at 0xC0000000 is rare
++ * and handled first thing in the slow paths. */
++#define GX_RB_OFFSET(addr) ((addr) - 0x80000000u)
+ #define GX_RB_IN_RAM(off, size) __builtin_expect((off) <= 0x01800000u - (size), 1)
+ static GXRUNTIME_ALWAYS_INLINE u8 gx_rb_read8(CPUState* cpu, u8* base, u32 addr) {
+     u32 off = GX_RB_OFFSET(addr);
+--- a/lib/ModernGekko/vendor/dolphin/GXRuntime/include/core/types.h
++++ b/lib/ModernGekko/vendor/dolphin/GXRuntime/include/core/types.h
+@@ -118,7 +118,9 @@
+         u64 bits;
+         memcpy(&bits, &d, sizeof(bits));
+         return bits;
+-    } else if (exp == 0 && frac != 0) { /* subnormal */
++    } else if ((exp | frac) == 0) { /* zero */
++        return x << 32;
++    } else if (exp == 0) { /* subnormal */
+         exp = 1023 - 126;
+         do {
+             frac <<= 1;
+--- a/lib/ModernGekko/vendor/dolphin/GXRuntime/include/core/cpu_float_inline.h
++++ b/lib/ModernGekko/vendor/dolphin/GXRuntime/include/core/cpu_float_inline.h
+@@ -262,21 +262,85 @@
+     return result;
+ }
+ 
++/* ---- one-check fast paths --------------------------------------------- *
++ * With FPRF off (GXRUNTIME_NO_FPRF, as in Dolphin's JITs) nothing reads the FPSCR result bits, so
++ * a single-precision op whose result is an ordinary number needs only the rounding. A result with
++ * an exponent in the single range (or zero) proves in one test that no operand was NaN or
++ * infinite and that nothing has to be flushed; all other results take the full code below. */
++#ifdef GXRUNTIME_NO_FPRF
++#define FPI_FAST 1
++#else
++#define FPI_FAST 0
++#endif
++#if defined(__GNUC__) || defined(__clang__)
++#define FPI_SLOW static __attribute__((noinline, cold, unused))
++#else
++#define FPI_SLOW static
++#endif
++
++FPI_INLINE bool fpi_plain(f64 value) {
++    u64 bits = f64_bits(value);
++    return FPI_LIKELY((bits & 0x7FF0000000000000ull) - 0x3810000000000000ull <
++                      0x7FF0000000000000ull - 0x3810000000000000ull) ||
++           (bits << 1) == 0;
++}
++
++FPI_INLINE void fpi_put_single(CPUState* cpu, u8 d, f64 value) {
++    f64 rounded = (f64)(f32)value;
++    cpu->fpr[d] = rounded;
++    cpu->ps1[d] = rounded;
++}
++
++/* a * c + b rounded like the Gekko; false: not an ordinary case, nothing done. */
++FPI_INLINE bool fpi_madd_plain(f64 a, f64 c, f64 b, f64* out) {
++    f64 r;
++    u64 bits = f64_bits(c);
++    if (FPI_UNLIKELY((bits & 0x7FF0000000000000ull) == 0 && (bits << 1) != 0))
++        return false;
++    r = fma(a, f64_value((bits & 0xFFFFFFFFF8000000ull) + (bits & 0x8000000ull)), b);
++    if (FPI_UNLIKELY((f64_bits(r) & 0x1FFFFFFFull) == 0x10000000ull || !fpi_plain(r)))
++        return false;
++    *out = (f64)(f32)r;
++    return true;
++}
++
+ /* ---- scalar single / double arithmetic -------------------------------- */
+ 
+-FPI_INLINE void ppc_fadds_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++FPI_SLOW void ppc_fadds_slow(CPUState* cpu, u8 d, u8 a, u8 b) {
+     FPRes sum = fpi_ni_add(cpu, cpu->fpr[a], cpu->fpr[b]);
+     if (!fpi_invalid_gated(cpu, &sum))
+         fpi_write_single(cpu, d, fpi_force_single(cpu, sum.value));
+ }
+ 
+-FPI_INLINE void ppc_fsubs_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++FPI_INLINE void ppc_fadds_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++    if (FPI_FAST) {
++        f64 r = cpu->fpr[a] + cpu->fpr[b];
++        if (FPI_LIKELY(fpi_plain(r))) {
++            fpi_put_single(cpu, d, r);
++            return;
++        }
++    }
++    ppc_fadds_slow(cpu, d, a, b);
++}
++
++FPI_SLOW void ppc_fsubs_slow(CPUState* cpu, u8 d, u8 a, u8 b) {
+     FPRes diff = fpi_ni_sub(cpu, cpu->fpr[a], cpu->fpr[b]);
+     if (!fpi_invalid_gated(cpu, &diff))
+         fpi_write_single(cpu, d, fpi_force_single(cpu, diff.value));
+ }
+ 
+-FPI_INLINE void ppc_fmuls_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++FPI_INLINE void ppc_fsubs_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++    if (FPI_FAST) {
++        f64 r = cpu->fpr[a] - cpu->fpr[b];
++        if (FPI_LIKELY(fpi_plain(r))) {
++            fpi_put_single(cpu, d, r);
++            return;
++        }
++    }
++    ppc_fsubs_slow(cpu, d, a, b);
++}
++
++FPI_SLOW void ppc_fmuls_slow(CPUState* cpu, u8 d, u8 a, u8 c) {
+     f64 c_value = fpi_force_25bit_c(cpu->fpr[c]);
+     FPRes product = fpi_ni_mul(cpu, cpu->fpr[a], c_value);
+     if (!fpi_invalid_gated(cpu, &product)) {
+@@ -285,6 +349,21 @@
+     }
+ }
+ 
++FPI_INLINE void ppc_fmuls_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++    if (FPI_FAST) {
++        u64 cb = f64_bits(cpu->fpr[c]);
++        if (FPI_LIKELY((cb & 0x7FF0000000000000ull) != 0 || (cb << 1) == 0)) {
++            f64 cr = f64_value((cb & 0xFFFFFFFFF8000000ull) + (cb & 0x8000000ull));
++            f64 r = cpu->fpr[a] * cr;
++            if (FPI_LIKELY(fpi_plain(r))) {
++                fpi_put_single(cpu, d, r);
++                return;
++            }
++        }
++    }
++    ppc_fmuls_slow(cpu, d, a, c);
++}
++
+ FPI_INLINE void ppc_fdivs_i(CPUState* cpu, u8 d, u8 a, u8 b) {
+     FPRes quotient = fpi_ni_div(cpu, cpu->fpr[a], cpu->fpr[b]);
+     bool not_divide_by_zero =
+@@ -328,6 +407,10 @@
+     f64 addend = subtract ? -b : b;
+     f64 result;
+ 
++    if (FPI_FAST && single && FPI_LIKELY(fpi_madd_plain(a, c, addend, &result))) {
++        *output = negative ? -result : result;
++        return true;
++    }
+     if (!single) {
+         result = fma(a, c, addend);
+     } else {
+@@ -359,7 +442,7 @@
+     return true;
+ }
+ 
+-FPI_INLINE void ppc_frsp_i(CPUState* cpu, u8 d, u8 b) {
++FPI_SLOW void ppc_frsp_slow(CPUState* cpu, u8 d, u8 b) {
+     f64 value = cpu->fpr[b];
+     f32 rounded = fpi_force_single(cpu, value);
+ 
+@@ -388,6 +471,15 @@
+     }
+ }
+ 
++FPI_INLINE void ppc_frsp_i(CPUState* cpu, u8 d, u8 b) {
++    /* Like Dolphin's JITs: the inexact bits (XX, FI, FR) are not tracked with FPRF off. */
++    if (FPI_FAST && FPI_LIKELY(fpi_plain(cpu->fpr[b]))) {
++        fpi_put_single(cpu, d, cpu->fpr[b]);
++        return;
++    }
++    ppc_frsp_slow(cpu, d, b);
++}
++
+ FPI_INLINE void ppc_fcmp_i(CPUState* cpu, u8 crfd, f64 a, f64 b, bool ordered) {
+     u32 compare;
+ 
+@@ -408,7 +500,8 @@
+         compare = 0x2u;
+     }
+ 
+-    cpu->fpscr = (cpu->fpscr & ~(0xFu << 12)) | (compare << 12);
++    if (!FPI_FAST) /* FPCC is part of FPRF */
++        cpu->fpscr = (cpu->fpscr & ~(0xFu << 12)) | (compare << 12);
+     u32 shift = 4u * (7u - crfd);
+     cpu->cr = (cpu->cr & ~(0xFu << shift)) | (compare << shift);
+ }
+@@ -482,21 +575,45 @@
+ 
+ /* ---- paired single ------------------------------------------------------ */
+ 
+-FPI_INLINE void ppc_ps_add_op_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++FPI_SLOW void ppc_ps_add_op_slow(CPUState* cpu, u8 d, u8 a, u8 b) {
+     f32 ps0 = fpi_force_single(cpu, fpi_ni_add(cpu, cpu->fpr[a], cpu->fpr[b]).value);
+     f32 ps1 = fpi_force_single(cpu, fpi_ni_add(cpu, cpu->ps1[a], cpu->ps1[b]).value);
+     fpi_ps_write_both(cpu, d, ps0, ps1);
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
+-FPI_INLINE void ppc_ps_sub_op_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++FPI_INLINE void ppc_ps_add_op_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++    if (FPI_FAST) {
++        f64 r0 = cpu->fpr[a] + cpu->fpr[b];
++        f64 r1 = cpu->ps1[a] + cpu->ps1[b];
++        if (FPI_LIKELY(fpi_plain(r0) && fpi_plain(r1))) {
++            fpi_ps_write_both(cpu, d, (f32)r0, (f32)r1);
++            return;
++        }
++    }
++    ppc_ps_add_op_slow(cpu, d, a, b);
++}
++
++FPI_SLOW void ppc_ps_sub_op_slow(CPUState* cpu, u8 d, u8 a, u8 b) {
+     f32 ps0 = fpi_force_single(cpu, fpi_ni_sub(cpu, cpu->fpr[a], cpu->fpr[b]).value);
+     f32 ps1 = fpi_force_single(cpu, fpi_ni_sub(cpu, cpu->ps1[a], cpu->ps1[b]).value);
+     fpi_ps_write_both(cpu, d, ps0, ps1);
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
+-FPI_INLINE void ppc_ps_mul_op_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++FPI_INLINE void ppc_ps_sub_op_i(CPUState* cpu, u8 d, u8 a, u8 b) {
++    if (FPI_FAST) {
++        f64 r0 = cpu->fpr[a] - cpu->fpr[b];
++        f64 r1 = cpu->ps1[a] - cpu->ps1[b];
++        if (FPI_LIKELY(fpi_plain(r0) && fpi_plain(r1))) {
++            fpi_ps_write_both(cpu, d, (f32)r0, (f32)r1);
++            return;
++        }
++    }
++    ppc_ps_sub_op_slow(cpu, d, a, b);
++}
++
++FPI_SLOW void ppc_ps_mul_op_slow(CPUState* cpu, u8 d, u8 a, u8 c) {
+     f64 c0 = fpi_force_25bit_c(cpu->fpr[c]);
+     f64 c1 = fpi_force_25bit_c(cpu->ps1[c]);
+     f32 ps0 = fpi_force_single(cpu, fpi_ni_mul(cpu, cpu->fpr[a], c0).value);
+@@ -505,6 +622,24 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
++FPI_INLINE void ppc_ps_mul_op_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++    if (FPI_FAST) {
++        u64 b0 = f64_bits(cpu->fpr[c]), b1 = f64_bits(cpu->ps1[c]);
++        if (FPI_LIKELY(((b0 & 0x7FF0000000000000ull) != 0 || (b0 << 1) == 0) &&
++                       ((b1 & 0x7FF0000000000000ull) != 0 || (b1 << 1) == 0))) {
++            f64 c0 = f64_value((b0 & 0xFFFFFFFFF8000000ull) + (b0 & 0x8000000ull));
++            f64 c1 = f64_value((b1 & 0xFFFFFFFFF8000000ull) + (b1 & 0x8000000ull));
++            f64 r0 = cpu->fpr[a] * c0;
++            f64 r1 = cpu->ps1[a] * c1;
++            if (FPI_LIKELY(fpi_plain(r0) && fpi_plain(r1))) {
++                fpi_ps_write_both(cpu, d, (f32)r0, (f32)r1);
++                return;
++            }
++        }
++    }
++    ppc_ps_mul_op_slow(cpu, d, a, c);
++}
++
+ FPI_INLINE void ppc_ps_div_op_i(CPUState* cpu, u8 d, u8 a, u8 b) {
+     f32 ps0 = fpi_force_single(cpu, fpi_ni_div(cpu, cpu->fpr[a], cpu->fpr[b]).value);
+     f32 ps1 = fpi_force_single(cpu, fpi_ni_div(cpu, cpu->ps1[a], cpu->ps1[b]).value);
+@@ -512,8 +647,7 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
+-FPI_INLINE void ppc_ps_madd_op_i(CPUState* cpu, u8 d, u8 a, u8 c, u8 b,
+-                                 bool subtract, bool negative) {
++FPI_SLOW void ppc_ps_madd_op_slow(CPUState* cpu, u8 d, u8 a, u8 c, u8 b, bool subtract, bool negative) {
+     f32 tmp0 = fpi_force_single(
+         cpu, fpi_ni_madd_msub(cpu, cpu->fpr[a], cpu->fpr[c], cpu->fpr[b], subtract, true).value);
+     f32 tmp1 = fpi_force_single(
+@@ -524,7 +658,21 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
+-FPI_INLINE void ppc_ps_madds0_i(CPUState* cpu, u8 d, u8 a, u8 c, u8 b) {
++FPI_INLINE void ppc_ps_madd_op_i(CPUState* cpu, u8 d, u8 a, u8 c, u8 b, bool subtract, bool negative) {
++    if (FPI_FAST) {
++        f64 r0, r1;
++        f64 b0 = subtract ? -cpu->fpr[b] : cpu->fpr[b], b1 = subtract ? -cpu->ps1[b] : cpu->ps1[b];
++        if (FPI_LIKELY(fpi_madd_plain(cpu->fpr[a], cpu->fpr[c], b0, &r0) &&
++                       fpi_madd_plain(cpu->ps1[a], cpu->ps1[c], b1, &r1))) {
++            cpu->fpr[d] = negative ? -r0 : r0;
++            cpu->ps1[d] = negative ? -r1 : r1;
++            return;
++        }
++    }
++    ppc_ps_madd_op_slow(cpu, d, a, c, b, subtract, negative);
++}
++
++FPI_SLOW void ppc_ps_madds0_slow(CPUState* cpu, u8 d, u8 a, u8 c, u8 b) {
+     f32 ps0 = fpi_force_single(
+         cpu, fpi_ni_madd_msub(cpu, cpu->fpr[a], cpu->fpr[c], cpu->fpr[b], false, true).value);
+     f32 ps1 = fpi_force_single(
+@@ -533,7 +681,20 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
+-FPI_INLINE void ppc_ps_madds1_i(CPUState* cpu, u8 d, u8 a, u8 c, u8 b) {
++FPI_INLINE void ppc_ps_madds0_i(CPUState* cpu, u8 d, u8 a, u8 c, u8 b) {
++    if (FPI_FAST) {
++        f64 r0, r1;
++        if (FPI_LIKELY(fpi_madd_plain(cpu->fpr[a], cpu->fpr[c], cpu->fpr[b], &r0) &&
++                       fpi_madd_plain(cpu->ps1[a], cpu->fpr[c], cpu->ps1[b], &r1))) {
++            cpu->fpr[d] = r0;
++            cpu->ps1[d] = r1;
++            return;
++        }
++    }
++    ppc_ps_madds0_slow(cpu, d, a, c, b);
++}
++
++FPI_SLOW void ppc_ps_madds1_slow(CPUState* cpu, u8 d, u8 a, u8 c, u8 b) {
+     f32 ps0 = fpi_force_single(
+         cpu, fpi_ni_madd_msub(cpu, cpu->fpr[a], cpu->ps1[c], cpu->fpr[b], false, true).value);
+     f32 ps1 = fpi_force_single(
+@@ -542,6 +703,19 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
++FPI_INLINE void ppc_ps_madds1_i(CPUState* cpu, u8 d, u8 a, u8 c, u8 b) {
++    if (FPI_FAST) {
++        f64 r0, r1;
++        if (FPI_LIKELY(fpi_madd_plain(cpu->fpr[a], cpu->ps1[c], cpu->fpr[b], &r0) &&
++                       fpi_madd_plain(cpu->ps1[a], cpu->ps1[c], cpu->ps1[b], &r1))) {
++            cpu->fpr[d] = r0;
++            cpu->ps1[d] = r1;
++            return;
++        }
++    }
++    ppc_ps_madds1_slow(cpu, d, a, c, b);
++}
++
+ FPI_INLINE void ppc_ps_sum0_i(CPUState* cpu, u8 d, u8 a, u8 c, u8 b) {
+     f32 ps0 = fpi_force_single(cpu, fpi_ni_add(cpu, cpu->fpr[a], cpu->ps1[b]).value);
+     f32 ps1 = fpi_force_single(cpu, cpu->ps1[c]);
+@@ -556,7 +730,7 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps1));
+ }
+ 
+-FPI_INLINE void ppc_ps_muls0_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++FPI_SLOW void ppc_ps_muls0_slow(CPUState* cpu, u8 d, u8 a, u8 c) {
+     f64 c0 = fpi_force_25bit_c(cpu->fpr[c]);
+     f32 ps0 = fpi_force_single(cpu, fpi_ni_mul(cpu, cpu->fpr[a], c0).value);
+     f32 ps1 = fpi_force_single(cpu, fpi_ni_mul(cpu, cpu->ps1[a], c0).value);
+@@ -564,7 +738,23 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
+-FPI_INLINE void ppc_ps_muls1_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++FPI_INLINE void ppc_ps_muls0_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++    if (FPI_FAST) {
++        u64 cb = f64_bits(cpu->fpr[c]);
++        if (FPI_LIKELY((cb & 0x7FF0000000000000ull) != 0 || (cb << 1) == 0)) {
++            f64 cr = f64_value((cb & 0xFFFFFFFFF8000000ull) + (cb & 0x8000000ull));
++            f64 r0 = cpu->fpr[a] * cr;
++            f64 r1 = cpu->ps1[a] * cr;
++            if (FPI_LIKELY(fpi_plain(r0) && fpi_plain(r1))) {
++                fpi_ps_write_both(cpu, d, (f32)r0, (f32)r1);
++                return;
++            }
++        }
++    }
++    ppc_ps_muls0_slow(cpu, d, a, c);
++}
++
++FPI_SLOW void ppc_ps_muls1_slow(CPUState* cpu, u8 d, u8 a, u8 c) {
+     f64 c1 = fpi_force_25bit_c(cpu->ps1[c]);
+     f32 ps0 = fpi_force_single(cpu, fpi_ni_mul(cpu, cpu->fpr[a], c1).value);
+     f32 ps1 = fpi_force_single(cpu, fpi_ni_mul(cpu, cpu->ps1[a], c1).value);
+@@ -572,6 +762,22 @@
+     fpi_set_fprf(cpu, fpi_classify_f32(ps0));
+ }
+ 
++FPI_INLINE void ppc_ps_muls1_i(CPUState* cpu, u8 d, u8 a, u8 c) {
++    if (FPI_FAST) {
++        u64 cb = f64_bits(cpu->ps1[c]);
++        if (FPI_LIKELY((cb & 0x7FF0000000000000ull) != 0 || (cb << 1) == 0)) {
++            f64 cr = f64_value((cb & 0xFFFFFFFFF8000000ull) + (cb & 0x8000000ull));
++            f64 r0 = cpu->fpr[a] * cr;
++            f64 r1 = cpu->ps1[a] * cr;
++            if (FPI_LIKELY(fpi_plain(r0) && fpi_plain(r1))) {
++                fpi_ps_write_both(cpu, d, (f32)r0, (f32)r1);
++                return;
++            }
++        }
++    }
++    ppc_ps_muls1_slow(cpu, d, a, c);
++}
++
+ /* ---- name aliases: calls to ppc_X() in generated code resolve to ppc_X_i() */
+ #if defined(GXRUNTIME_FP_INLINE_HOT) && !defined(GXRUNTIME_NO_FP_INLINE_ALIASES)
+ /* Only the hottest helpers (iPad profile of The Sims 2 Pets): the paired-single ops have few call
+--- a/lib/ModernGekko/vendor/dolphin/GXRuntime/src/core/cpu.c
++++ b/lib/ModernGekko/vendor/dolphin/GXRuntime/src/core/cpu.c
+@@ -420,8 +420,14 @@
+            ((a > b) && (to & 0x01u));
+ }
+ 
++/* The inlined paths of generated code only take cached addresses: uncached RAM comes here. */
++#define GX_UNCACHED_RAM(cpu, addr, size) \
++    ((addr) - 0xC0000000u <= GX_RAM_SIZE(cpu) - (size) ? (cpu)->ram + ((addr) - 0xC0000000u) : NULL)
++
+ u64 gx_mem_read_slow(CPUState* cpu, u32 addr, u32 size) {
+-    u8* ptr = gx_vtlb_ptr(cpu, addr, size, 0);
++    u8* ptr = GX_UNCACHED_RAM(cpu, addr, size);
++    if (!ptr)
++        ptr = gx_vtlb_ptr(cpu, addr, size, 0);
+     if (ptr) {
+         switch (size) {
+         case 1: return *ptr;
+@@ -451,7 +457,9 @@
+             return;
+         }
+     }
+-    u8* ptr = gx_vtlb_ptr(cpu, addr, size, 1);
++    u8* ptr = GX_UNCACHED_RAM(cpu, addr, size);
++    if (!ptr)
++        ptr = gx_vtlb_ptr(cpu, addr, size, 1);
+     if (ptr) {
+         clear_matching_reservation(cpu, addr);
+         switch (size) {

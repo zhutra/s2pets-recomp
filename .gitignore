@@ -1,16 +1,29 @@
-iso/
+# The game, and everything made from it: never publish these
 extracted/
-generated/
 build/
-extern/
-database/
 build-*/
-cmake-build-*/
-CMakeUserPresets.json
+generated/
+play/
+iso/
+*.iso
+*.gcm
+*.rvz
+*.gcz
+*.wbfs
+*.ciso
+*.wia
+*.dol
+*.rel
+*.arc
+*.gci
+*.sav
+gG4OE69_recomp.*
+
+# Made by scripts/linux_tools.sh
+tools/
+
 .cache/
 
 # OS
 .DS_Store
 Thumbs.db
-scripts/ios/local.env
-scripts/ios/icon.local.png

@@ -1,0 +1,31 @@
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/VideoCommon/Present.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/VideoCommon/Present.cpp
+@@ -903,7 +903,16 @@
+ {
+   m_present_count++;
+ 
+-  if (g_gfx->IsHeadless() || (!m_onscreen_ui && !m_xfb_entry))
++  if (g_gfx->IsHeadless())
++  {
++    // Nothing to show, but Vulkan frees its per-frame descriptor pools here. Without this they
++    // pile up until an allocation fails and the driver crashes on a null descriptor set.
++    if (g_backend_info.api_type == APIType::Vulkan)
++      g_gfx->PresentBackbuffer();
++    return;
++  }
++
++  if (!m_onscreen_ui && !m_xfb_entry)
+     return;
+ 
+   if (!g_gfx->SupportsUtilityDrawing())
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/VideoBackends/Vulkan/VKGfx.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/VideoBackends/Vulkan/VKGfx.cpp
+@@ -311,7 +311,7 @@
+   // End drawing to backbuffer
+   StateTracker::GetInstance()->EndRenderPass();
+ 
+-  if (m_swap_chain->IsCurrentImageValid())
++  if (m_swap_chain && m_swap_chain->IsCurrentImageValid())
+   {
+     // Transition the backbuffer to PRESENT_SRC to ensure all commands drawing
+     // to it have finished before present.

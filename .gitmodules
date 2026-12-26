@@ -2,6 +2,3 @@
 	path = lib/ModernGekko
 	url = https://github.com/vladbondarenko97/ModernGekko.git
 	branch = sims2pets-ios
-[submodule "lib/DolRecomp"]
-	path = lib/DolRecomp
-	url = https://github.com/ExpansionPak/DolRecomp.git
