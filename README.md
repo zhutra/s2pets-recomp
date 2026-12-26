@@ -56,7 +56,7 @@ iPhone, iPad and **macOS** are not part of this fork. You can find them at the [
 | `L` / `R` | `LT` / `RT` | `Q` / `E` |
 | `D-pad` | `D-pad` | `T` `F` `G` `H`, mouse wheel for up and down |
 | `Start` | `Menu` | `Enter`, `Esc` |
-| `Full screen` | | `Alt+Enter` |
+| `Full screen` | | `Alt` + `Enter` |
 
 Other controllers use the buttons in the same positions.
 
