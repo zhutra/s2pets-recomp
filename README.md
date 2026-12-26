@@ -1,90 +1,86 @@
-# The Sims 2: Pets for iPhone, iPad and Mac
+# TS2 Pets: Recompiled
 
-A native port of **The Sims 2: Pets** (GameCube, USA, `G4OE69`) to iOS and macOS. The game's PowerPC code is statically recompiled to C ([DolRecomp](https://github.com/ExpansionPak/DolRecomp)) and runs on [ModernGekko](https://github.com/ExpansionPak/ModernGekko), a Dolphin-derived runtime. There is no emulator JIT, so it runs on an iPhone without a jailbreak.
+Play `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C, so it runs directly on your computer.
 
-![The Sims 2: Pets on an iPad Air with the on-screen controls](docs/ipad.jpg)
+> [!IMPORTANT]
+> **This project does not include any game assets.** You need a disc image of your own, legally acquired copy of the game.
 
-**No game is included.** You build it from your own copy of the disc, and what you build contains the game's code and data: keep it to yourself.
+## What you need
 
-## What this fork adds
+- ≈ 3 GB of free disk space
+- A 64-bit Intel or AMD processor and a graphics card with Vulkan
+- Your own `G4OE69` disc image, in `.iso` or `.gcm` format
 
-- **iOS host**: Metal, AudioUnit sound, iOS 15+, no JIT anywhere (software vertex loader, interpreter fallback).
-- **Touch controls** ([touchkit](https://github.com/vladbondarenko97/touchkit)): on-screen pad, stick and triggers that you can drag, resize and hide; 3 layouts; a hide-all ghost mode.
-- **Tap to point**: tap a house, a menu item or an object, and the game's cursor goes there and clicks. A relative "touchpad" mode is also available; an on-screen button switches between them.
-- **Pinch to zoom**, two-finger pan, **Bluetooth keyboard** (WASD walk, arrows rotate/zoom, Space = A, Esc = Start) and game controllers.
-- **⚙ settings**: quality preset, internal resolution up to 4x, MSAA/SSAA, anisotropic filtering, widescreen hack, shader mode, volume, audio buffer, intro movies on/off.
-- **Speed**: the game's idle loop is skipped (60 fps at about half the CPU). Cache-flush loops and calls between code chunks run without returning to the dispatcher (about 60% fewer round trips in a lot). Code the game rewrites at boot is recompiled already patched (`Data/Sys/GameSettings/G4OE69.ini`), so the intro no longer drops to the interpreter.
-- **Intro skip** (the game's own `-nomovies` switch), on by default, plus an optional slim disc without the intro movies (~600 MB).
-- **Cloud saves** (optional): sign in to a save server in ⚙ (iOS) or at first launch (Mac), and the memory card follows you across devices.
-- **Mac app**: universal (Apple silicon and Intel).
+> A disc image in another format (e.g. `.rvz`, `.gcz`, `.wia` or `.ciso`) must be converted to `.iso` first: open it in [Dolphin](https://dolphin-emu.org/), right-click the game in its list, choose **Convert File**, set format to **ISO** and click **Convert**.
 
-## Build (a Mac with Xcode 15+)
+## Features
 
-```sh
-brew install cmake ninja pkg-config
-git clone --recursive https://github.com/vladbondarenko97/sims2pets-ios
-cd sims2pets-ios
-scripts/build_ios.sh "/path/to/The Sims 2 - Pets (USA).rvz" --slim
-```
+- **Easy setup**
+- **16:9**, or the original 4:3
+- **60 FPS**, the game's normal speed
+- **Settings menu** (`F1`, or `View` + `Menu`):
+  - Display mode: windowed, borderless, fullscreen
+  - Resolution: original, 720p, 1080p, 1440p, 4K
+  - Antialiasing: off, 2x, 4x, 8x
+  - Intro movies: on or off
+  - Controller style: auto, GC, Xbox
+- **Controller, mouse and keyboard** support
+- **Optimized for handhelds**, you can do everything with a controller in Gaming mode
 
-Your disc can be `.iso`, `.gcm` or `.rvz` (Dolphin's compressed format). The first run takes a while: recompiling the game takes about 30 minutes. You get:
+## How to play
 
-- `build/ios/Sims2Pets.ipa`: the app.
-- `build/ios/game/`: the game data for the device (`sys/`, `disc.rvz`).
+[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/)
 
-Options:
+Get the **Windows** or **Linux** download from the [Releases page](https://github.com/zhutra/s2pets-recomp/releases).
 
-- `--slim` writes the device's copy of the disc without the intro movies. It needs "Intro movies: Skip", the default.
-- `--with-game` puts the game inside the IPA, so there is nothing to copy afterwards (a ~600 MB IPA).
+1. Unpack the download into a new folder
+2. Open the `.exe` file (Windows) or the `.sh` file (Linux)
+3. Choose "**Select disc**" and pick your disc image
 
-### Install
+> Works on **Windows** 10 or newer (tested through Wine), **Linux** with glibc 2.38 or newer (2023)
 
-- **SideStore / AltStore** (no jailbreak; with a free Apple ID you re-sign every 7 days): install the IPA. Free accounts can't use the extended memory entitlements; the game still runs.
-- **TrollStore**: install the IPA as is.
-
-Then, unless you used `--with-game`, copy the game in:
-
-- **Finder**: connect the device, open it in Finder → Files → Sims 2 Pets, and drag `build/ios/game` in. The folder must be named `game`.
-- **Files app**: On My iPhone → Sims 2 Pets.
-- **Jailbroken devices with OpenSSH**: `scripts/ios/push_game.sh`.
-
-Game data stays when the app is updated.
-
-### Mac
-
-```sh
-scripts/build_module.sh mac
-scripts/macos/make_app.sh       # OUT=/some/folder to choose where
-```
+iPhone, iPad and **macOS** are not part of this fork. You can find them at the [original repository](https://github.com/vladbondarenko97/sims2pets-ios).
 
 ## Controls
 
-| | Touch | Keyboard |
+| Original | Xbox controller | Keyboard and mouse |
 |---|---|---|
-| Move cursor / walk | tap (point mode) or drag (touchpad mode), left stick | WASD |
-| Select | tap, A | Space, Enter, E |
-| Back | B | Backspace, Q |
-| Rotate / zoom camera | right stick, pinch | arrows, `,` `.` `-` `=` |
-| Pause menu | START | Esc, P |
+| **`Settings`** | **`View` + `Menu`** | **`F1`** |
+| `Move` | `Left stick` | `W` `A` `S` `D`, arrow keys, mouse (cursor) |
+| `Camera` | `Right stick` | `I` `J` `K` `L`, or hold the middle mouse button and move |
+| `A` | `A` | `X`, `Space`, left click |
+| `B` | `B` | `Z`, `Backspace`, right click |
+| `X` | `X` | `C` |
+| `Y` | `Y` | `V` |
+| `Z` | `RB` | `R` |
+| `L` / `R` | `LT` / `RT` | `Q` / `E` |
+| `D-pad` | `D-pad` | `T` `F` `G` `H`, mouse wheel for up and down |
+| `Start` | `Menu` | `Enter`, `Esc` |
+| `Full screen` | | `Alt+Enter` |
 
-## Cloud saves
+Other controllers use the buttons in the same positions.
 
-Host your own with `server/saves_server.py` (Python 3, nothing to install):
+## Save files
 
-```sh
-python3 server/saves_server.py --add-device ipad    # prints the device's password
-python3 server/saves_server.py 8805                 # put HTTPS in front of it (Caddy, a tunnel, ...)
-```
+Saves and settings are in the `play` folder, next to the program. The memory card is in `play/GC`.
 
-Then sign in on each device with the server's address, the device name and its password. The client (`lib/ModernGekko/src/ios/save_sync.mm`) speaks a small HTTP API, and any server that implements it works:
-
-- Basic auth (device name + password) on every request.
-- `GET /v1/sims2pets/` → `{"<file>": {"mtime": <unix>, "sha256": "<hex>"}, ...}`
-- `GET /v1/sims2pets/<file>` → the file, with its time in `X-Mtime`.
-- `PUT /v1/sims2pets/<file>` with `X-Mtime: <unix>` → 200, or 409 when the server's copy is newer.
+To update, unpack the new version into a **new** folder and copy your old `play` folder into it. Check that your save is there before you delete the old folder.
 
 ## Credits
 
-[ModernGekko](https://github.com/ExpansionPak/ModernGekko), [DolRecomp](https://github.com/ExpansionPak/DolRecomp) and [ModernGekko-Template](https://github.com/ExpansionPak/ModernGekko-Template) (its original README is `TEMPLATE_README.md`) by ExpansionPak; [Dolphin](https://dolphin-emu.org). ModernGekko and Dolphin are GPL, and so are this fork's changes to them.
+**The foundation**
+- [sims2pets-ios](https://github.com/vladbondarenko97/sims2pets-ios) by vladbondarenko97
+- [ModernGekko](https://github.com/ExpansionPak/ModernGekko) and [template](https://github.com/ExpansionPak/ModernGekko-Template) by ExpansionPak
+- [DolRecomp](https://github.com/ExpansionPak/DolRecomp) by ExpansionPak
+- [RecompCore](https://github.com/aharonahdoot/RecompCore) by aharonahdoot
+- [GXRuntime](https://github.com/aharonahdoot/GXRuntime) by aharonahdoot 
+- [Dolphin](https://dolphin-emu.org) by The Dolphin Team
 
-The Sims is a trademark of Electronic Arts. This project is not affiliated with or endorsed by EA, Maxis or Nintendo.
+**The compilers**
+
+- [LLVM, Clang and LLD 18](https://llvm.org) from Ubuntu 24.04 (Linux)
+- [llvm-mingw 20240619](https://github.com/mstorsjo/llvm-mingw) with [mingw-w64](https://www.mingw-w64.org) (Windows)
+
+## License
+
+All trademarks belong to their owners. No game code, pictures, sound or other game files are part of this project.
