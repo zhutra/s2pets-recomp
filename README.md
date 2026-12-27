@@ -1,6 +1,6 @@
 # TS2 Pets: Recompiled
 
-Play `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C, so it runs directly on your computer.
+Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C, so it runs directly on your computer.
 
 > [!IMPORTANT]
 > **This project does not include any game assets.** You need a disc image of your own, legally acquired copy of the game.
@@ -8,24 +8,27 @@ Play `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This 
 ## What you need
 
 - ≈ 3 GB of free disk space
+- Your own game disc image, in `.iso` or `.gcm` format
 - A 64-bit Intel or AMD processor and a graphics card with Vulkan
-- Your own `G4OE69` disc image, in `.iso` or `.gcm` format
 
 > A disc image in another format (e.g. `.rvz`, `.gcz`, `.wia` or `.ciso`) must be converted to `.iso` first: open it in [Dolphin](https://dolphin-emu.org/), right-click the game in its list, choose **Convert File**, set format to **ISO** and click **Convert**.
 
 ## Features
 
-- **Easy setup**
-- **16:9**, or the original 4:3
-- **60 FPS**, the game's normal speed
-- **Settings menu** (`F1`, or `View` + `Menu`):
-  - Display mode: windowed, borderless, fullscreen
-  - Resolution: original, 720p, 1080p, 1440p, 4K
-  - Antialiasing: off, 2x, 4x, 8x
-  - Intro movies: on or off
-  - Controller style: auto, GC, Xbox
-- **Controller, mouse and keyboard** support
-- **Optimized for handhelds**, you can do everything with a controller in Gaming mode
+&nbsp;&nbsp;&nbsp;&nbsp;📦 **Easy setup**  
+&nbsp;&nbsp;&nbsp;&nbsp;🖥️ **16:9**, or the original 4:3  
+&nbsp;&nbsp;&nbsp;&nbsp;⏩ **60 FPS**, the game's normal speed  
+&nbsp;&nbsp;&nbsp;&nbsp;🖱️ **Controller, mouse and keyboard** support  
+&nbsp;&nbsp;&nbsp;&nbsp;🎮 **Optimized for handhelds** in Gaming mode  
+&nbsp;&nbsp;&nbsp;&nbsp;⚙️ **Settings menu** (press `F1`, or `View` + `Menu`)
+
+## Settings
+
+    • Display mode: windowed, borderless, fullscreen
+    • Resolution: original, 720p, 1080p, 1440p, 4K
+    • Antialiasing: off, 2x, 4x, 8x
+    • Intro movies: on or off
+    • Controller style: auto, GC, Xbox
 
 ## How to play
 
@@ -68,7 +71,7 @@ To update, unpack the new version into a **new** folder and copy your old `play`
 
 ## Credits
 
-**The foundation**
+🏗️ **The foundation**
 - [sims2pets-ios](https://github.com/vladbondarenko97/sims2pets-ios) by vladbondarenko97
 - [ModernGekko](https://github.com/ExpansionPak/ModernGekko) and [template](https://github.com/ExpansionPak/ModernGekko-Template) by ExpansionPak
 - [DolRecomp](https://github.com/ExpansionPak/DolRecomp) by ExpansionPak
@@ -76,7 +79,7 @@ To update, unpack the new version into a **new** folder and copy your old `play`
 - [GXRuntime](https://github.com/aharonahdoot/GXRuntime) by aharonahdoot 
 - [Dolphin](https://dolphin-emu.org) by The Dolphin Team
 
-**The compilers**
+🛠️ **The compilers**
 
 - [LLVM, Clang and LLD 18](https://llvm.org) from Ubuntu 24.04 (Linux)
 - [llvm-mingw 20240619](https://github.com/mstorsjo/llvm-mingw) with [mingw-w64](https://www.mingw-w64.org) (Windows)
