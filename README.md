@@ -24,11 +24,11 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 
 ## Settings
 
-    • Display mode: windowed, borderless, fullscreen
-    • Resolution: original, 720p, 1080p, 1440p, 4K
-    • Antialiasing: off, 2x, 4x, 8x
-    • Intro movies: on or off
-    • Controller style: auto, GC, Xbox
+- **Controller style**: auto, GC, Xbox
+- **Resolution**: original, 720p, 1080p, 1440p, 4K
+- **Display mode**: windowed, borderless, fullscreen
+- **Antialiasing**: off, 2x, 4x, 8x
+- **Intro movies**: on or off
 
 ## How to play
 
