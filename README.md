@@ -15,12 +15,12 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 
 ## Features
 
-&nbsp;&nbsp;&nbsp;&nbsp;📦 **Easy setup**  
-&nbsp;&nbsp;&nbsp;&nbsp;🖥️ **16:9**, or the original 4:3  
-&nbsp;&nbsp;&nbsp;&nbsp;⏩ **60 FPS**, the game's normal speed  
-&nbsp;&nbsp;&nbsp;&nbsp;🖱️ **Controller, mouse and keyboard** support  
-&nbsp;&nbsp;&nbsp;&nbsp;🎮 **Optimized for handhelds** in Gaming mode  
-&nbsp;&nbsp;&nbsp;&nbsp;⚙️ **Settings menu** (press `F1`, or `View` + `Menu`)
+&nbsp;&nbsp;&nbsp;📦 **Easy setup**  
+&nbsp;&nbsp;&nbsp;🖥️ **16:9**, or the original 4:3  
+&nbsp;&nbsp;&nbsp;⏩ **60 FPS**, the game's normal speed  
+&nbsp;&nbsp;&nbsp;🖱️ **Controller, mouse and keyboard** support  
+&nbsp;&nbsp;&nbsp;🎮 **Optimized for handhelds** in Gaming mode  
+&nbsp;&nbsp;&nbsp;⚙️ **Settings menu** (press `F1`, or `View` + `Menu`)
 
 ## Settings
 
