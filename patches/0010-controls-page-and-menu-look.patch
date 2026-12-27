@@ -1,0 +1,1370 @@
+--- /dev/null
++++ b/lib/ModernGekko/src/menu/pets_look.h
+@@ -0,0 +1,282 @@
++// The look of the settings menu and of the first start's window, after the game's own option menus.
++// Everything is drawn from shapes; no picture or font comes from the game.
++// One unit "u" is one pixel on a 1080 line screen.
++#pragma once
++
++#include <imgui.h>
++#include <imgui_internal.h>
++
++#include <algorithm>
++#include <cfloat>
++#include <cmath>
++#include <string>
++#include <vector>
++
++namespace pets_look
++{
++constexpr ImU32 INK = IM_COL32(12, 12, 100, 255), SOFT_INK = IM_COL32(58, 65, 151, 255),
++                RIM = IM_COL32(102, 128, 172, 255), RIM_EDGE = IM_COL32(58, 78, 158, 255),
++                GROOVE = IM_COL32(25, 38, 76, 255), BODY = IM_COL32(134, 151, 221, 255),
++                BODY_LIGHT = IM_COL32(172, 184, 229, 255), LABEL = IM_COL32(176, 187, 233, 255),
++                LABEL_EDGE = IM_COL32(68, 85, 119, 255), CREAM = IM_COL32(243, 240, 231, 255),
++                CREAM_SHADE = IM_COL32(143, 136, 116, 255), LINE = IM_COL32(231, 225, 208, 255),
++                LINE_EDGE = IM_COL32(190, 187, 173, 255), PICKED = IM_COL32(196, 245, 175, 255),
++                PICKED_EDGE = IM_COL32(76, 90, 154, 255), WHITE = IM_COL32(255, 255, 255, 255),
++                BAR = IM_COL32(106, 122, 200, 255), GREEN = IM_COL32(58, 190, 28, 255),
++                GREEN_LIGHT = IM_COL32(170, 255, 148, 255);
++
++inline float Width(ImFont* font, float size, const std::string& text)
++{
++  return font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str()).x;
++}
++
++// The game's letters are a little heavier than ours: drawn twice, slightly apart.
++inline void Text(ImDrawList* list, ImFont* font, float size, ImVec2 at, ImU32 colour,
++                 const std::string& text, float align = 0, float wrap = 0)
++{
++  const float x = std::round(at.x - (align != 0 ? Width(font, size, text) * align : 0));
++  const float y = std::round(at.y);
++  list->AddText(font, size, {x, y}, colour, text.c_str(), nullptr, wrap);
++  list->AddText(font, size, {x + size * 0.022f, y}, colour, text.c_str(), nullptr, wrap);
++}
++
++// A round-cornered area that goes from one colour at the top to another at the bottom.
++inline void Shaded(ImDrawList* list, ImVec2 a, ImVec2 b, float round, ImU32 top, ImU32 bottom)
++{
++  const int start = list->VtxBuffer.Size;
++  list->AddRectFilled(a, b, WHITE, round);
++  ImGui::ShadeVertsLinearColorGradientKeepAlpha(list, start, list->VtxBuffer.Size, a, {a.x, b.y},
++                                                top, bottom);
++}
++
++inline ImVec2 In(ImVec2 p, float by)
++{
++  return {p.x + by, p.y + by};
++}
++
++// The panel: a wide rim, a dark groove, and a blue body with lit edges.
++inline void Panel(ImDrawList* list, ImVec2 a, ImVec2 b, float u)
++{
++  list->AddRectFilled(a, b, RIM, 42 * u);
++  list->AddRect(a, b, RIM_EDGE, 42 * u, 0, 4 * u);
++  a = In(a, 16 * u), b = In(b, -16 * u);
++  list->AddRectFilled(a, b, GROOVE, 30 * u);
++  a = In(a, 4 * u), b = In(b, -4 * u);
++  constexpr int STEPS = 9;
++  for (int i = 0; i < STEPS; ++i)
++  {
++    const float t = float(i) / (STEPS - 1);
++    const auto mix = [&](int from, int to) { return int(from + (to - from) * t); };
++    Shaded(list, In(a, i * 2 * u), In(b, -i * 2 * u), (28 - i) * u,
++           IM_COL32(mix(120, 172), mix(134, 184), mix(200, 229), 255),
++           IM_COL32(mix(57, 129), mix(67, 146), mix(119, 216), 255));
++  }
++  list->AddRectFilled({a.x + 18 * u, a.y + 28 * u}, {b.x - 18 * u, b.y - 18 * u}, BODY, 16 * u);
++}
++
++// The raised title line at the top of a panel.
++inline void TitleBar(ImDrawList* list, ImVec2 a, ImVec2 b, float u)
++{
++  list->AddRectFilled({a.x, a.y + 3 * u}, {b.x, b.y + 5 * u}, IM_COL32(57, 58, 90, 200), 22 * u);
++  Shaded(list, a, b, 22 * u, IM_COL32(222, 223, 232, 255), IM_COL32(120, 120, 122, 255));
++  a = In(a, 5 * u), b = In(b, -5 * u);
++  Shaded(list, a, b, 17 * u, IM_COL32(105, 105, 105, 255), IM_COL32(150, 148, 142, 255));
++  a = {a.x + 2 * u, a.y + 3 * u};
++  // One surface that gets lighter from its edges inwards, without a visible step.
++  constexpr int STEPS = 22;
++  for (int i = 0; i < STEPS; ++i)
++  {
++    const float left = 1 - float(i) / (STEPS - 1), t = 1 - left * left;
++    const auto mix = [&](int from, int to) { return int(from + (to - from) * t); };
++    Shaded(list, In(a, i * u), In(b, -i * u), (16 - i * 0.5f) * u,
++           IM_COL32(mix(150, 243), mix(145, 240), mix(126, 231), 255),
++           IM_COL32(mix(186, 243), mix(181, 240), mix(165, 231), 255));
++  }
++}
++
++// The sunken cream area that holds the lines.
++inline void Well(ImDrawList* list, ImVec2 a, ImVec2 b, float u)
++{
++  list->AddRectFilled(In(a, -7 * u), In(b, 7 * u), IM_COL32(150, 166, 224, 255), 22 * u);
++  constexpr int STEPS = 7;
++  for (int i = 0; i < STEPS; ++i)
++  {
++    const float t = std::sqrt(float(i) / (STEPS - 1));
++    const auto mix = [&](int from, int to) { return int(from + (to - from) * t); };
++    list->AddRectFilled(In(a, i * 2 * u), In(b, -i * 2 * u),
++                        IM_COL32(mix(143, 243), mix(136, 240), mix(116, 231), 255), (18 - i) * u);
++  }
++}
++
++inline void Line(ImDrawList* list, ImVec2 a, ImVec2 b, float u, bool picked, bool hover = false)
++{
++  const float round = std::min(28 * u, (b.y - a.y) / 2);
++  list->AddRectFilled(a, b, picked ? PICKED : hover ? IM_COL32(221, 232, 205, 255) : LINE, round);
++  list->AddRect(a, b, picked ? PICKED_EDGE : LINE_EDGE, round, 0, 2.5f * u);
++}
++
++// The light blue strip under the title in the game; here also for explanations.
++inline void Strip(ImDrawList* list, ImVec2 a, ImVec2 b, float u)
++{
++  list->AddRectFilled(a, b, LABEL, 15 * u);
++  list->AddRect(a, b, LABEL_EDGE, 15 * u, 0, 3 * u);
++}
++
++// A green push button, like the game's "OK".
++inline void Push(ImDrawList* list, ImFont* font, ImVec2 a, ImVec2 b, float u, const std::string& text)
++{
++  list->AddRectFilled(In(a, -4 * u), In(b, 4 * u), GREEN_LIGHT, 12 * u);
++  list->AddRectFilled(a, b, GROOVE, 9 * u);
++  Shaded(list, In(a, 4 * u), In(b, -4 * u), 6 * u, IM_COL32(190, 255, 160, 255),
++         IM_COL32(104, 226, 84, 255));
++  const float size = 36 * u;
++  Text(list, font, size, {(a.x + b.x) / 2, (a.y + b.y - size) / 2}, INK, text, 0.5f);
++}
++
++// The game's small triangles; to: -1 left, 1 right.
++inline void Arrow(ImDrawList* list, ImVec2 c, float size, float u, int to)
++{
++  const ImVec2 tip{c.x + to * size, c.y}, up{c.x - to * size * 0.7f, c.y - size * 1.1f},
++      down{up.x, c.y + size * 1.1f};
++  if (to < 0)
++    list->AddTriangleFilled(tip, up, down, LABEL);
++  else
++    list->AddTriangleFilled(tip, down, up, LABEL);
++  list->AddTriangle(tip, up, down, SOFT_INK, 3.5f * u);
++}
++
++inline void Close(ImDrawList* list, ImVec2 c, float u, bool hover)
++{
++  list->AddCircleFilled(c, 24 * u, hover ? GREEN : SOFT_INK);
++  list->AddCircleFilled(c, 20 * u, hover ? PICKED : LABEL);
++  const float r = 8 * u;
++  list->AddLine({c.x - r, c.y - r}, {c.x + r, c.y + r}, INK, 5 * u);
++  list->AddLine({c.x - r, c.y + r}, {c.x + r, c.y - r}, INK, 5 * u);
++}
++
++// ---- keys and buttons ----
++
++struct Key
++{
++  enum Kind
++  {
++    Cap,       // a key of the keyboard, or what the mouse does
++    Round,     // A, B, X, Y
++    Shoulder,  // triggers and the like
++    Stick,
++    Cross,     // the directional pad; name "Up", "Down", "Left", "Right" lights one arm
++    Sign,      // what stands between keys: "/" or "+"
++  };
++  Kind kind = Cap;
++  std::string name;
++};
++
++struct Hint
++{
++  std::vector<Key> keys;
++  std::string does;
++};
++
++// How wide a key is; list may be null to only measure. y is its middle.
++inline float DrawKey(ImDrawList* list, ImFont* font, const Key& key, float x, float y, float u)
++{
++  const float r = 21 * u;
++  const ImVec2 c{x + r, y};
++  switch (key.kind)
++  {
++  case Key::Round:
++  {
++    if (!list)
++      return 2 * r;
++    const char n = key.name.empty() ? ' ' : key.name[0];
++    const ImU32 colour = n == 'A' ? IM_COL32(104, 178, 30, 255) :
++                         n == 'B' ? IM_COL32(204, 34, 30, 255) :
++                         n == 'X' ? IM_COL32(44, 116, 206, 255) :
++                                    IM_COL32(236, 176, 16, 255);
++    list->AddCircleFilled(c, r, IM_COL32(24, 28, 44, 255));
++    list->AddCircleFilled(c, r - 2.5f * u, colour);
++    Text(list, font, 31 * u, {c.x, c.y - 15.5f * u}, IM_COL32(16, 18, 30, 255), key.name, 0.5f);
++    return 2 * r;
++  }
++  case Key::Stick:
++    if (!list)
++      return 2 * r;
++    list->AddCircleFilled(c, r, IM_COL32(40, 44, 54, 255));
++    list->AddCircleFilled(c, r - 2.5f * u, IM_COL32(88, 94, 108, 255));
++    Text(list, font, 25 * u, {c.x, c.y - 12.5f * u}, WHITE, key.name, 0.5f);
++    return 2 * r;
++  case Key::Cross:
++  {
++    if (!list)
++      return 2 * r;
++    list->AddCircleFilled(c, r, IM_COL32(28, 32, 40, 255));
++    list->AddCircleFilled(c, r - 2.5f * u, IM_COL32(104, 114, 122, 255));
++    const float w = 6 * u, l = 16 * u;
++    const ImU32 dark = IM_COL32(18, 20, 30, 255);
++    list->AddRectFilled({c.x - w, c.y - l}, {c.x + w, c.y + l}, dark, 2 * u);
++    list->AddRectFilled({c.x - l, c.y - w}, {c.x + l, c.y + w}, dark, 2 * u);
++    const float dx = key.name == "Left" ? -1 : key.name == "Right" ? 1 : 0;
++    const float dy = key.name == "Up" ? -1 : key.name == "Down" ? 1 : 0;
++    if (dx != 0 || dy != 0)
++    {
++      const ImVec2 m{c.x + dx * 11 * u, c.y + dy * 11 * u};
++      list->AddRectFilled({m.x - 5 * u, m.y - 5 * u}, {m.x + 5 * u, m.y + 5 * u}, GREEN_LIGHT, 2 * u);
++    }
++    return 2 * r;
++  }
++  case Key::Sign:
++  {
++    const float size = 28 * u, w = Width(font, size, key.name) + 8 * u;
++    if (list)
++      Text(list, font, size, {x + w / 2, y - size / 2}, INK, key.name, 0.5f);
++    return w;
++  }
++  case Key::Shoulder:
++  {
++    const float size = 25 * u, w = std::max(2 * r, Width(font, size, key.name) + 20 * u);
++    if (!list)
++      return w;
++    list->AddRectFilled({x, y - 19 * u}, {x + w, y + 19 * u}, IM_COL32(62, 65, 75, 255), 10 * u);
++    list->AddRect({x, y - 19 * u}, {x + w, y + 19 * u}, IM_COL32(14, 16, 24, 255), 10 * u, 0, 2.5f * u);
++    Text(list, font, size, {x + w / 2, y - size / 2}, WHITE, key.name, 0.5f);
++    return w;
++  }
++  default:
++  {
++    const float size = 25 * u, w = std::max(38 * u, Width(font, size, key.name) + 20 * u);
++    if (!list)
++      return w;
++    list->AddRectFilled({x, y - 19 * u}, {x + w, y + 19 * u}, SOFT_INK, 8 * u);
++    list->AddRectFilled({x + 2.5f * u, y - 16.5f * u}, {x + w - 2.5f * u, y + 16.5f * u}, WHITE, 6 * u);
++    Text(list, font, size, {x + w / 2, y - size / 2 - 1 * u}, INK, key.name, 0.5f);
++    return w;
++  }
++  }
++}
++
++inline float DrawKeys(ImDrawList* list, ImFont* font, const std::vector<Key>& keys, float x, float y,
++                      float u)
++{
++  const float start = x;
++  for (const Key& key : keys)
++    x += DrawKey(list, font, key, x, y, u) + 7 * u;
++  return keys.empty() ? 0 : x - start - 7 * u;
++}
++
++// A centred row of keys and what they do.
++inline void DrawHints(ImDrawList* list, ImFont* font, const std::vector<Hint>& hints, float middle,
++                      float y, float u)
++{
++  const float size = 28 * u, gap = 44 * u;
++  float all = -gap;
++  for (const Hint& hint : hints)
++    all += DrawKeys(nullptr, font, hint.keys, 0, y, u) + 11 * u + Width(font, size, hint.does) + gap;
++  float x = middle - all / 2;
++  for (const Hint& hint : hints)
++  {
++    x += DrawKeys(list, font, hint.keys, x, y, u) + 11 * u;
++    Text(list, font, size, {x, y - size / 2}, INK, hint.does);
++    x += Width(font, size, hint.does) + gap;
++  }
++}
++}  // namespace pets_look
+--- a/lib/ModernGekko/src/menu/settings_menu.cpp
++++ b/lib/ModernGekko/src/menu/settings_menu.cpp
+@@ -1,6 +1,7 @@
+ #include "settings_menu.h"
+ 
+ #include "button_images.h"
++#include "pets_look.h"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -13,11 +14,10 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <mutex>
++#include <string_view>
+ #include <utility>
+ #include <vector>
+ 
+-#include <imgui.h>
+-
+ #include "Common/CommonTypes.h"
+ #include "Common/Config/Config.h"
+ #include "Common/FileUtil.h"
+@@ -25,8 +25,14 @@
+ #include "Common/Swap.h"
+ #include "Core/Config/GraphicsSettings.h"
+ #include "Core/Config/MainSettings.h"
++#include "Core/HW/GCPad.h"
++#include "Core/HW/GCPadEmu.h"
+ #include "Core/HW/Memmap.h"
+ #include "Core/System.h"
++#include "InputCommon/ControlReference/ControlReference.h"
++#include "InputCommon/ControllerEmu/Control/Control.h"
++#include "InputCommon/ControllerEmu/ControlGroup/ControlGroup.h"
++#include "InputCommon/ControllerEmu/ControllerEmu.h"
+ #include "InputCommon/ControllerInterface/ControllerInterface.h"
+ #include "InputCommon/GCPadStatus.h"
+ #include "VideoCommon/VideoConfig.h"
+@@ -42,6 +48,7 @@ namespace
+ {
+ using GameHooks::MenuKey;
+ using Clock = std::chrono::steady_clock;
++using pets_look::Key;
+ 
+ std::mutex s_mutex;  // everything below except the CPU-thread-only part
+ Settings s_now;
+@@ -52,10 +59,22 @@ bool s_apply = true;        // to be applied on the CPU thread
+ bool s_intro_at_start = true;
+ bool s_save_failed = false;
+ bool s_display_saved = false;  // the file has a display mode
++bool s_controls_page = false;  // the list of controls instead of the settings
++bool s_pad_used = false;       // the controller was used last, not the keyboard or the mouse
++
++struct Control
++{
++  std::string original;  // on the GameCube controller
++  std::vector<Key> keyboard, pad;
++};
++std::vector<Control> s_controls;
+ 
+ std::atomic<bool> s_waiting_for_release{false};  // the game sees no buttons until all are up
+ 
+ constexpr const char* BUTTONS_LABEL = "Controller style";
++// After the settings: two lines that open something.
++int ControlsRow();
++int QuitRow();
+ bool s_mouse_used = false;  // hover selects only after the mouse moved
+ float s_mouse_x = -1, s_mouse_y = -1;
+ struct Rect
+@@ -65,7 +84,7 @@ struct Rect
+ };
+ struct Hit
+ {
+-  Rect row, left, right;
++  Rect row, left;
+ };
+ std::vector<Hit> s_hits;  // window fractions, from the last picture drawn
+ Rect s_close_hit{};
+@@ -135,6 +154,16 @@ const std::vector<Row>& Rows()
+ constexpr std::array KEYS = {"display_mode", "resolution",   "aspect_16_9",  "antialiasing",
+                              "fps_60",       "intro_movies", "button_images"};
+ 
++int ControlsRow()
++{
++  return int(Rows().size());
++}
++
++int QuitRow()
++{
++  return ControlsRow() + 1;
++}
++
+ void Load()
+ {
+   std::ifstream in(s_path);
+@@ -231,7 +260,20 @@ void Change(int row_index, int step)
+ void SetOpen(bool open)
+ {
+   GameHooks::menu_open = open;
++  s_controls_page = false;
+   s_mouse_used = false;
++  s_mouse_x = s_mouse_y = -1;
++}
++
++// The line's own action; step: which way to change a setting.
++void Use(int row, int step)
++{
++  if (row == QuitRow())
++    GameHooks::quit_requested = true;
++  else if (row == ControlsRow())
++    s_controls_page = true;
++  else
++    Change(row, step);
+ }
+ 
+ bool OnKey(MenuKey key)
+@@ -253,10 +295,16 @@ bool OnKey(MenuKey key)
+     Save();
+     return true;
+   }
+-  if (!GameHooks::menu_open)
++  if (!GameHooks::menu_open || key == MenuKey::Other)
+     return false;
+-  const int count = int(Rows().size());
+   s_mouse_used = false;
++  if (s_controls_page)
++  {
++    if (key == MenuKey::Back || key == MenuKey::Accept)
++      s_controls_page = false;
++    return true;
++  }
++  const int count = QuitRow() + 1;
+   switch (key)
+   {
+   case MenuKey::Up:
+@@ -266,11 +314,15 @@ bool OnKey(MenuKey key)
+     s_row = (s_row + 1) % count;
+     break;
+   case MenuKey::Left:
+-    Change(s_row, -1);
++    if (s_row < ControlsRow())
++      Change(s_row, -1);
+     break;
+   case MenuKey::Right:
++    if (s_row != QuitRow())
++      Use(s_row, 1);
++    break;
+   case MenuKey::Accept:
+-    Change(s_row, 1);
++    Use(s_row, 1);
+     break;
+   default:
+     SetOpen(false);
+@@ -278,21 +330,45 @@ bool OnKey(MenuKey key)
+   return true;
+ }
+ 
++// What the window reports; the controller calls OnKey itself.
++bool OnKeyboard(MenuKey key)
++{
++  {
++    std::lock_guard lock(s_mutex);
++    s_pad_used = false;
++  }
++  return OnKey(key);
++}
++
+ bool OnMouse(float x, float y, bool pressed)
+ {
+   std::lock_guard lock(s_mutex);
+   if (!GameHooks::menu_open)
+     return false;
++  // Showing the cursor reports its place too: only another place means that the player moved it.
++  const bool moved = s_mouse_x >= 0 && std::abs(x - s_mouse_x) + std::abs(y - s_mouse_y) > 0.002f;
++  if (s_mouse_x < 0 || moved)
++  {
++    s_mouse_x = x;
++    s_mouse_y = y;
++  }
++  if (!moved && !pressed)
++    return true;
+   s_mouse_used = true;
+-  s_mouse_x = x;
+-  s_mouse_y = y;
++  s_pad_used = false;
++  if (s_controls_page)
++  {
++    if (pressed && s_close_hit.Has(x, y))
++      s_controls_page = false;
++    return true;
++  }
+   for (size_t i = 0; i < s_hits.size(); ++i)
+   {
+     if (!s_hits[i].row.Has(x, y))
+       continue;
+     s_row = int(i);
+     if (pressed)
+-      Change(s_row, s_hits[i].left.Has(x, y) ? -1 : 1);
++      Use(s_row, s_hits[i].left.Has(x, y) ? -1 : 1);
+     return true;
+   }
+   if (pressed && s_close_hit.Has(x, y))
+@@ -334,6 +410,7 @@ struct Buttons
+ {
+   bool up, down, left, right, accept, back, view, menu;
+   bool xbox;  // the controller the game listens to is an Xbox one
++  bool any;   // anything at all is pressed
+ };
+ 
+ Buttons ReadControllers()
+@@ -362,10 +439,194 @@ Buttons ReadControllers()
+     b.back |= held("Button E") || held("Button B");
+     b.view |= held("Back");
+     b.menu |= held("Start");
++    for (const char* const name :
++         {"Button W", "Button X", "Button N", "Button Y", "Shoulder L", "Shoulder R", "Trigger L",
++          "Trigger R", "Thumb L", "Thumb R", "Right X+", "Right X-", "Right Y+", "Right Y-"})
++      b.any |= held(name);
+   }
++  b.any |= b.up || b.down || b.left || b.right || b.accept || b.back || b.view || b.menu;
+   return b;
+ }
+ 
++// ---- the list of controls, read from what the game really listens to ----
++
++struct Binding
++{
++  std::vector<std::string> keyboard, pad;  // the engine's names, one for each alternative
++};
++
++// An expression is a list of alternatives, "`X` | `Click 1` | `SDL/0/Some Controller:Button S`".
++void AddBinding(const std::string& expression, Binding* to)
++{
++  std::string name;
++  bool inside = false, pad = false;
++  const auto finish = [&] {
++    if (!name.empty())
++      (pad ? to->pad : to->keyboard).push_back(name);
++    name.clear();
++    pad = false;
++  };
++  for (const char c : expression)
++  {
++    if (c == '`')
++    {
++      inside = !inside;
++      if (inside && !name.empty())
++        name += '+';  // held together
++    }
++    else if (inside && c == ':')
++    {
++      name.clear();
++      pad = true;
++    }
++    else if (inside)
++      name += c;
++    else if (c == '|')
++      finish();
++  }
++  finish();
++}
++
++Binding Read(PadGroup group, std::initializer_list<int> controls)
++{
++  Binding result;
++  const auto& all = Pad::GetGroup(0, group)->controls;
++  for (const int i : controls)
++    if (i < int(all.size()))
++      AddBinding(all[i]->control_ref->GetExpression(), &result);
++  return result;
++}
++
++std::string KeyName(const std::string& name)
++{
++  if (name.find("Axis") != std::string::npos)
++    return "Middle mouse drag";
++  static constexpr std::pair<std::string_view, const char*> NAMES[] = {
++#ifdef _WIN32
++      {"Click 0", "Left click"},  {"Click 1", "Right click"}, {"Click 2", "Middle click"},
++      {"Click 6", "Wheel up"},    {"Click 7", "Wheel down"},  {"BACK", "Backspace"},
++#else
++      {"Click 1", "Left click"},  {"Click 3", "Right click"}, {"Click 2", "Middle click"},
++      {"Click 4", "Wheel up"},    {"Click 5", "Wheel down"},
++#endif
++      {"BackSpace", "Backspace"},  {"space", "Space"},         {"SPACE", "Space"},         {"Return", "Enter"},
++      {"RETURN", "Enter"},        {"Escape", "Esc"},          {"ESCAPE", "Esc"},
++      {"UP", "Up"},               {"DOWN", "Down"},           {"LEFT", "Left"},
++      {"RIGHT", "Right"},
++  };
++  for (const auto& [engine, ours] : NAMES)
++    if (name == engine)
++      return ours;
++  return name;
++}
++
++Key XboxKey(const std::string& name)
++{
++  static const std::pair<std::string_view, Key> NAMES[] = {
++      {"Button S", {Key::Round, "A"}},       {"Button E", {Key::Round, "B"}},
++      {"Button W", {Key::Round, "X"}},       {"Button N", {Key::Round, "Y"}},
++      {"Shoulder L", {Key::Shoulder, "LB"}}, {"Shoulder R", {Key::Shoulder, "RB"}},
++      {"Trigger L", {Key::Shoulder, "LT"}},  {"Trigger R", {Key::Shoulder, "RT"}},
++      {"Thumb L", {Key::Stick, "L"}},        {"Thumb R", {Key::Stick, "R"}},
++      {"Start", {Key::Shoulder, "Menu"}},    {"Back", {Key::Shoulder, "View"}},
++      {"Pad N", {Key::Cross, "Up"}},         {"Pad S", {Key::Cross, "Down"}},
++      {"Pad W", {Key::Cross, "Left"}},       {"Pad E", {Key::Cross, "Right"}},
++  };
++  for (const auto& [engine, ours] : NAMES)
++    if (name == engine)
++      return ours;
++  if (name.starts_with("Left "))
++    return {Key::Stick, "L"};
++  if (name.starts_with("Right "))
++    return {Key::Stick, "R"};
++  return {Key::Shoulder, name};
++}
++
++// One more way to do the same, after a slash.
++void AddWay(std::vector<Key>* to, std::initializer_list<Key> keys)
++{
++  if (!to->empty())
++    to->push_back({Key::Sign, "/"});
++  to->insert(to->end(), keys);
++}
++
++Control Single(const char* original, const Binding& from)
++{
++  Control result{original};
++  for (const std::string& name : from.keyboard)
++    AddWay(&result.keyboard, {{Key::Cap, KeyName(name)}});
++  for (const std::string& name : from.pad)
++    if (Key key = XboxKey(name); std::ranges::none_of(result.pad, [&](const Key& k) {
++          return k.kind == key.kind && k.name == key.name;
++        }))
++      result.pad.push_back(std::move(key));
++  return result;
++}
++
++// A stick or the D-pad: up, down, left and right together.
++Control Directions(const char* original, PadGroup group)
++{
++  std::array<Binding, 4> ways;
++  size_t alternatives = 99;
++  for (int i = 0; i < 4; ++i)
++  {
++    ways[i] = Read(group, {i});
++    alternatives = std::min(alternatives, ways[i].keyboard.size());
++  }
++  Control result = Single(original, ways[0]);
++  if (!result.pad.empty() && result.pad[0].kind == Key::Cross)
++    result.pad = {{Key::Cross, ""}};
++  result.keyboard.clear();
++  for (size_t a = 0; a < alternatives; ++a)
++  {
++    const auto name = [&](int way) { return KeyName(ways[way].keyboard[a]); };
++    if (name(0) == "Up" && name(1) == "Down" && name(2) == "Left" && name(3) == "Right")
++      AddWay(&result.keyboard, {{Key::Cap, "Arrow keys"}});
++    else if (name(0) == name(1))
++      AddWay(&result.keyboard, {{Key::Cap, name(0)}});
++    else  // as they lie on the keyboard: W A S D
++      AddWay(&result.keyboard, {{Key::Cap, name(0)}, {Key::Cap, name(2)}, {Key::Cap, name(1)}, {Key::Cap, name(3)}});
++  }
++  for (const Binding& way : ways)  // what only some directions have, like the wheel
++    for (size_t a = alternatives; a < way.keyboard.size(); ++a)
++      AddWay(&result.keyboard, {{Key::Cap, KeyName(way.keyboard[a])}});
++  return result;
++}
++
++std::vector<Control> ReadControls()
++{
++  const auto lock = ControllerEmu::EmulatedController::GetStateLock();
++  const auto button = [](const char* original, int index) {
++    return Single(original, Read(PadGroup::Buttons, {index}));
++  };
++  std::vector<Control> result = {
++      button("A", 0),
++      button("B", 1),
++      button("X", 2),
++      button("Y", 3),
++      button("Z", 4),
++      Single("L", Read(PadGroup::Triggers, {0, 2})),
++      Single("R", Read(PadGroup::Triggers, {1, 3})),
++      button("Start", 5),
++      Directions("Control Stick", PadGroup::MainStick),
++      Directions("C-Stick", PadGroup::CStick),
++      Directions("D-pad", PadGroup::DPad),
++      {"Opens Settings",
++       {{Key::Cap, "F1"}},
++       {{Key::Shoulder, "View"}, {Key::Sign, "+"}, {Key::Shoulder, "Menu"}}},
++  };
++  // Without a controller the game listens to none: then what one would do once it is plugged in.
++  if (std::all_of(result.begin(), result.end() - 1, [](const Control& c) { return c.pad.empty(); }))
++  {
++    const char* const usual[] = {"Button S",  "Button E",  "Button W", "Button N", "Shoulder R", "Trigger L",
++                                 "Trigger R", "Start",     "Left Y+",  "Right Y+"};
++    for (size_t i = 0; i < std::size(usual); ++i)
++      result[i].pad = {XboxKey(usual[i])};
++    result[10].pad = {{Key::Cross, ""}};
++  }
++  return result;
++}
++
+ void OnPad(GCPadStatus* status)
+ {
+   static Clock::time_point repeat_at, polled_at;
+@@ -394,6 +655,18 @@ void OnPad(GCPadStatus* status)
+   {
+     polled_at = now;
+     const Buttons b = ReadControllers();
++    {
++      std::lock_guard lock(s_mutex);
++      s_pad_used |= b.any;
++    }
++    static Clock::time_point listed_at;
++    if (GameHooks::menu_open && now - listed_at >= std::chrono::milliseconds(250))
++    {
++      listed_at = now;
++      std::vector<Control> controls = ReadControls();
++      std::lock_guard lock(s_mutex);
++      s_controls = std::move(controls);
++    }
+     const bool both = b.view && b.menu;
+     if (both && !chord)
+       OnKey(MenuKey::Toggle);
+@@ -453,18 +726,109 @@ void OnPad(GCPadStatus* status)
+ 
+ // ---- video thread ----
+ 
+-void Text(ImDrawList* list, float size, ImVec2 at, ImU32 color, const char* text, float align = 0,
+-          float wrap = 0)
++ImFont* Font()
+ {
+   // Falls back to the engine's own font. (The image library keeps the pointer valid.)
+   static ImFont* const menu_font = [] {
+     const std::string file = File::GetSysDirectory() + "Resources/Menu_Font.ttf";
+     return File::Exists(file) ? ImGui::GetIO().Fonts->AddFontFromFileTTF(file.c_str()) : nullptr;
+   }();
+-  ImFont* const font = menu_font ? menu_font : ImGui::GetFont();
+-  const ImVec2 extent = font->CalcTextSizeA(size, 1e6f, wrap, text);
+-  list->AddText(font, size, {std::round(at.x - extent.x * align), std::round(at.y)}, color, text,
+-                nullptr, wrap);
++  return menu_font ? menu_font : ImGui::GetFont();
++}
++
++void DrawSettings(ImDrawList* list, ImFont* font, ImVec2 a, ImVec2 b, float u,
++                  const auto& fraction)
++{
++  using namespace pets_look;
++  const auto& rows = Rows();
++  const int count = QuitRow() + 1;
++  const float pitch = 78 * u, high = 64 * u, text = 33 * u;
++  const ImVec2 well{a.x + 46 * u, a.y + 154 * u},
++      end{b.x - 46 * u, well.y + 22 * u + pitch * count};
++  Well(list, well, end, u);
++  s_hits.resize(count);
++  for (int i = 0; i < count; ++i)
++  {
++    const ImVec2 p{well.x + 24 * u, well.y + 18 * u + pitch * i}, q{end.x - 24 * u, p.y + high};
++    const float middle = (p.y + q.y) / 2;
++    Line(list, p, q, u, i == s_row);
++    s_hits[i] = {fraction(p, q), {}};
++    Text(list, font, text, {p.x + 28 * u, middle - text / 2}, INK,
++         i == QuitRow() ? "Quit game" : i == ControlsRow() ? "Controls" : rows[i].name);
++    const float left = q.x - 400 * u, right = q.x - 40 * u;
++    if (i == ControlsRow())
++      Arrow(list, {right, middle}, 13 * u, u, 1);
++    if (i >= ControlsRow())
++      continue;
++    const char* value = "";
++    for (const auto& [number, name] : rows[i].choices)
++      if (number == rows[i].get(s_now))
++        value = name;
++    list->AddRectFilled({left + 34 * u, middle - 22 * u}, {right - 34 * u, middle + 22 * u}, WHITE,
++                        10 * u);
++    Text(list, font, text, {(left + right) / 2, middle - text / 2}, INK, value, 0.5f);
++    Arrow(list, {left, middle}, 13 * u, u, -1);
++    Arrow(list, {right, middle}, 13 * u, u, 1);
++    s_hits[i].left = fraction({left - 40 * u, p.y}, {left + 34 * u, q.y});
++  }
++
++  std::string help = s_row == ControlsRow() ? "Which key or button stands for which one on the GameCube controller." :
++                     s_row == QuitRow()     ? "Closes the game. Anything you haven't saved is lost." :
++                                              rows[s_row].help;
++  if (s_save_failed)
++    help = "These settings could not be saved.";
++  else if (s_row < ControlsRow() && rows[s_row].next_start)
++    help += s_now.intro == s_intro_at_start ? " Changes apply the next time you start the game." :
++                                              " Saved. Applies the next time you start the game.";
++  const ImVec2 strip{well.x - 7 * u, end.y + 18 * u}, strip_end{end.x + 7 * u, b.y - 86 * u};
++  Strip(list, strip, strip_end, u);
++  const float size = 27 * u, wrap = strip_end.x - strip.x - 48 * u;
++  const float tall = font->CalcTextSizeA(size, FLT_MAX, wrap, help.c_str()).y;
++  Text(list, font, size, {strip.x + 24 * u, (strip.y + strip_end.y - tall) / 2}, SOFT_INK, help, 0,
++       wrap);
++
++  const char* const does = s_row == ControlsRow() ? "Open" : s_row == QuitRow() ? "Quit" : "Change";
++  DrawHints(list, font,
++            s_pad_used ? std::vector<Hint>{{{{Key::Cross, ""}}, "Choose"},
++                                           {{{Key::Round, "A"}}, does},
++                                           {{{Key::Round, "B"}}, "Close"}} :
++                         std::vector<Hint>{{{{Key::Cap, "Arrow keys"}}, "Choose"},
++                                           {{{Key::Cap, "Enter"}}, does},
++                                           {{{Key::Cap, "Esc"}}, "Close"}},
++            (a.x + b.x) / 2, b.y - 54 * u, u);
++}
++
++void DrawControls(ImDrawList* list, ImFont* font, ImVec2 a, ImVec2 b, float u)
++{
++  using namespace pets_look;
++  const ImVec2 well{a.x + 46 * u, a.y + 154 * u}, end{b.x - 46 * u, b.y - 100 * u};
++  Well(list, well, end, u);
++  // Three columns: the original controller, an Xbox one, the keyboard and the mouse.
++  const float head = 58 * u, text = 30 * u, gap = 14 * u;
++  const float at[] = {well.x + 48 * u, well.x + 340 * u, well.x + 604 * u};
++  const char* const heads[] = {"GameCube", "Xbox", "Keyboard and mouse"};
++  for (int i = 0; i < 3; ++i)
++    Text(list, font, text, {at[i], well.y + 21 * u}, SOFT_INK, heads[i]);
++  const int count = int(s_controls.size());
++  const float pitch = (end.y - well.y - 24 * u - head - gap) / std::max(count, 12);
++  // Keys that are wider than their column get smaller.
++  const auto keys = [&](const std::vector<Key>& what, float x, float y, float room) {
++    const float wide = DrawKeys(nullptr, font, what, 0, y, u);
++    DrawKeys(list, font, what, x, y, wide > room ? u * room / wide : u);
++  };
++  for (int i = 0; i < count; ++i)
++  {
++    // A gap before what the original controller does not have.
++    const ImVec2 p{well.x + 22 * u, well.y + 14 * u + head + i * pitch + (i == count - 1 ? gap : 0)},
++        q{end.x - 22 * u, p.y + pitch - 7 * u};
++    Line(list, p, q, u, false);
++    const float middle = (p.y + q.y) / 2;
++    Text(list, font, text, {at[0], middle - text / 2}, INK, s_controls[i].original);
++    keys(s_controls[i].pad, at[1], middle, at[2] - at[1] - 20 * u);
++    keys(s_controls[i].keyboard, at[2], middle, q.x - at[2] - 22 * u);
++  }
++  DrawHints(list, font, {{{s_pad_used ? Key{Key::Round, "B"} : Key{Key::Cap, "Esc"}}, "Back"}},
++            (a.x + b.x) / 2, b.y - 54 * u, u);
+ }
+ 
+ void OnDraw()
+@@ -476,73 +840,28 @@ void OnDraw()
+   if (screen.x < 1 || screen.y < 1)
+     return;
+   ImDrawList* const list = ImGui::GetForegroundDrawList();
+-  const float u = std::min(screen.y / 1080.0f, screen.x / 1200.0f);  // one unit = 1 px at 1080p
+-  const auto& rows = Rows();
+-
+-  const float width = 1000 * u, row_height = 84 * u, head = 120 * u, foot = 190 * u;
+-  const float height = head + row_height * rows.size() + foot;
++  ImFont* const font = Font();
++  const float u = std::min(screen.y / 1080.0f, screen.x / 1340.0f);
++  const float width = 1320 * u, height = 1050 * u;
+   const ImVec2 a{(screen.x - width) / 2, (screen.y - height) / 2}, b{a.x + width, a.y + height};
+-  constexpr ImU32 PANEL = IM_COL32(24, 38, 82, 246), EDGE = IM_COL32(126, 160, 232, 255),
+-                  WHITE = IM_COL32(255, 255, 255, 255), SOFT = IM_COL32(186, 202, 240, 255),
+-                  GREEN = IM_COL32(112, 214, 84, 255), DARK = IM_COL32(14, 30, 18, 255),
+-                  PILL = IM_COL32(44, 64, 124, 255);
+-
+-  list->AddRectFilled({0, 0}, screen, IM_COL32(0, 0, 0, 130));
+-  list->AddRectFilled(a, b, PANEL, 28 * u);
+-  list->AddRect(a, b, EDGE, 28 * u, 0, 3 * u);
+-  Text(list, 50 * u, {a.x + 48 * u, a.y + 36 * u}, WHITE, "Settings");
+-
+   const auto fraction = [&](ImVec2 p, ImVec2 q) {
+     return Rect{p.x / screen.x, p.y / screen.y, q.x / screen.x, q.y / screen.y};
+   };
+-  const ImVec2 close{b.x - 66 * u, a.y + 62 * u};
+-  s_close_hit = fraction({close.x - 34 * u, close.y - 34 * u}, {close.x + 34 * u, close.y + 34 * u});
+-  const bool close_hover = s_mouse_used && s_close_hit.Has(s_mouse_x, s_mouse_y);
+-  list->AddCircleFilled(close, 28 * u, close_hover ? GREEN : PILL);
+-  const ImU32 cross = close_hover ? DARK : WHITE;
+-  list->AddLine({close.x - 10 * u, close.y - 10 * u}, {close.x + 10 * u, close.y + 10 * u}, cross, 4 * u);
+-  list->AddLine({close.x - 10 * u, close.y + 10 * u}, {close.x + 10 * u, close.y - 10 * u}, cross, 4 * u);
+-
+-  s_hits.resize(rows.size());
+-  for (size_t i = 0; i < rows.size(); ++i)
+-  {
+-    const Row& row = rows[i];
+-    const ImVec2 p{a.x + 28 * u, a.y + head + row_height * i}, q{b.x - 28 * u, p.y + row_height - 8 * u};
+-    const float middle = (p.y + q.y) / 2, text = 36 * u;
+-    const bool selected = int(i) == s_row;
+-    if (selected)
+-      list->AddRectFilled(p, q, GREEN, 18 * u);
+-    const ImU32 ink = selected ? DARK : WHITE;
+-    Text(list, text, {p.x + 26 * u, middle - text / 2}, ink, row.name);
+ 
+-    const char* value = "";
+-    for (const auto& [number, name] : row.choices)
+-      if (number == row.get(s_now))
+-        value = name;
+-    const float left = q.x - 390 * u, right = q.x - 36 * u;
+-    Text(list, text, {(left + right) / 2, middle - text / 2}, ink, value, 0.5f);
+-    const float t = 13 * u;
+-    list->AddTriangleFilled({left - t, middle}, {left + t, middle - t}, {left + t, middle + t},
+-                            selected ? DARK : EDGE);
+-    list->AddTriangleFilled({right + t, middle}, {right - t, middle + t}, {right - t, middle - t},
+-                            selected ? DARK : EDGE);
+-    s_hits[i] = {fraction(p, q), fraction({left - 40 * u, p.y}, {left + 40 * u, q.y}),
+-                 fraction({right - 40 * u, p.y}, {q.x, q.y})};
+-  }
++  list->AddRectFilled({0, 0}, screen, IM_COL32(0, 0, 0, 90));
++  pets_look::Panel(list, a, b, u);
++  const ImVec2 bar{a.x + 40 * u, a.y + 48 * u}, bar_end{b.x - 40 * u, a.y + 124 * u};
++  pets_look::TitleBar(list, bar, bar_end, u);
++  pets_look::Text(list, font, 43 * u, {a.x + (s_controls_page ? 92 : 98) * u, a.y + 65 * u}, pets_look::INK,
++                  s_controls_page ? "Controls" : "Settings");
++  const ImVec2 close{bar_end.x - 42 * u, (bar.y + bar_end.y) / 2};
++  s_close_hit = fraction({close.x - 34 * u, close.y - 34 * u}, {close.x + 34 * u, close.y + 34 * u});
++  pets_look::Close(list, close, u, s_mouse_used && s_close_hit.Has(s_mouse_x, s_mouse_y));
+ 
+-  const float below = a.y + head + row_height * rows.size() + 14 * u;
+-  const Row& row = rows[s_row];
+-  Text(list, 28 * u, {a.x + 54 * u, below}, SOFT, row.help, 0, width - 108 * u);
+-  const char* note = nullptr;
+-  if (s_save_failed)
+-    note = "These settings could not be saved.";
+-  else if (row.next_start)
+-    note = s_now.intro == s_intro_at_start ? "Changes apply the next time you start the game." :
+-                                            "Saved. Applies the next time you start the game.";
+-  if (note)
+-    Text(list, 28 * u, {a.x + 54 * u, below + 40 * u}, WHITE, note);
+-  Text(list, 24 * u, {(a.x + b.x) / 2, b.y - 52 * u}, SOFT,
+-       "Up/Down: choose     Left/Right: change     F1, Esc, B or View+Menu: close", 0.5f);
++  if (s_controls_page)
++    DrawControls(list, font, a, b, u);
++  else
++    DrawSettings(list, font, a, b, u, fraction);
+ }
+ }  // namespace
+ 
+@@ -565,7 +884,8 @@ const Settings& Start(const std::string& path, const std::string& frontend_confi
+   s_row = 0;
+   GameHooks::flat_scale = s_now.wide ? 0.75f : 1.0f;
+   GameHooks::menu_open = false;
+-  GameHooks::menu_key = &OnKey;
++  GameHooks::quit_requested = false;
++  GameHooks::menu_key = &OnKeyboard;
+   GameHooks::menu_mouse = &OnMouse;
+   GameHooks::pad_poll = &OnPad;
+   GameHooks::draw_overlay = &OnDraw;
+--- a/lib/ModernGekko/tools/s2pets_browser.hpp
++++ b/lib/ModernGekko/tools/s2pets_browser.hpp
+@@ -12,16 +12,15 @@
+ #include <string>
+ #include <vector>
+ 
++#include "../src/menu/pets_look.h"
++
+ #ifdef _WIN32
+ #include <windows.h>
+ #endif
+ 
+ namespace s2pets
+ {
+-constexpr ImU32 PANEL = IM_COL32(24, 38, 82, 255), EDGE = IM_COL32(126, 160, 232, 255),
+-                WHITE = IM_COL32(255, 255, 255, 255), SOFT = IM_COL32(186, 202, 240, 255),
+-                GREEN = IM_COL32(112, 214, 84, 255), DARK = IM_COL32(14, 30, 18, 255),
+-                PILL = IM_COL32(44, 64, 124, 255);
++using namespace pets_look;
+ 
+ inline bool Inside(const ImVec4& area, float x, float y)
+ {
+@@ -41,16 +40,17 @@ inline std::string ToUtf8(const std::filesystem::path& path)
+   }
+ }
+ 
+-// The round button at the top right of every panel. Returns where it is.
+-inline ImVec4 DrawClose(ImDrawList* list, ImVec2 corner, float u, ImVec2 mouse)
++// A panel with its title line and the round button that closes it. Returns where that is.
++inline ImVec4 DrawFrame(ImDrawList* list, ImFont* font, ImVec2 a, ImVec2 b, float u, ImVec2 mouse,
++                        const std::string& title, float indent)
+ {
+-  const ImVec2 c{corner.x - 66 * u, corner.y + 62 * u};
++  Panel(list, a, b, u);
++  const ImVec2 bar{a.x + 40 * u, a.y + 48 * u}, bar_end{b.x - 40 * u, a.y + 124 * u};
++  TitleBar(list, bar, bar_end, u);
++  Text(list, font, 43 * u, {a.x + indent * u, a.y + 65 * u}, INK, title);
++  const ImVec2 c{bar_end.x - 42 * u, (bar.y + bar_end.y) / 2};
+   const ImVec4 hit{c.x - 34 * u, c.y - 34 * u, c.x + 34 * u, c.y + 34 * u};
+-  const bool hover = Inside(hit, mouse.x, mouse.y);
+-  list->AddCircleFilled(c, 28 * u, hover ? GREEN : PILL);
+-  const ImU32 cross = hover ? DARK : WHITE;
+-  list->AddLine({c.x - 10 * u, c.y - 10 * u}, {c.x + 10 * u, c.y + 10 * u}, cross, 4 * u);
+-  list->AddLine({c.x - 10 * u, c.y + 10 * u}, {c.x + 10 * u, c.y - 10 * u}, cross, 4 * u);
++  pets_look::Close(list, c, u, Inside(hit, mouse.x, mouse.y));
+   return hit;
+ }
+ 
+@@ -133,81 +133,68 @@ public:
+     return true;
+   }
+ 
+-  // hints: pairs of a button and what it does.
+-  void Draw(ImVec2 mouse, const std::vector<std::pair<std::string, std::string>>& hints)
++  void Draw(ImVec2 mouse, const std::vector<Hint>& hints)
+   {
+     const ImVec2 screen = ImGui::GetIO().DisplaySize;
+     ImDrawList* const list = ImGui::GetForegroundDrawList();
+     ImFont* const font = ImGui::GetFont();
+-    const float u = std::min(screen.y / 1080.0f, screen.x / 1200.0f);
+-    const float width = 1100 * u, height = 930 * u, row = 66 * u;
++    const float u = std::min(screen.y / 1080.0f, screen.x / 1340.0f);
++    const float width = 1320 * u, height = 1050 * u, row = 70 * u;
+     const ImVec2 a{(screen.x - width) / 2, (screen.y - height) / 2}, b{a.x + width, a.y + height};
+-    const auto wide = [&](const std::string& text, float size) {
+-      return font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str()).x;
+-    };
+-    list->AddRectFilled(a, b, PANEL, 28 * u);
+-    list->AddRect(a, b, EDGE, 28 * u, 0, 3 * u);
+-    list->AddText(font, 50 * u, {a.x + 48 * u, a.y + 36 * u}, WHITE, "Select your disc image");
+-    m_close = DrawClose(list, {b.x, a.y}, u, mouse);
++    m_close = DrawFrame(list, font, a, b, u, mouse, "Select your disc image", 98);
+ 
+     // The end of a long path says more than its start.
++    const ImVec2 strip{a.x + 39 * u, a.y + 146 * u}, strip_end{b.x - 39 * u, a.y + 198 * u};
++    Strip(list, strip, strip_end, u);
+     std::string where = m_folder.empty() ? "Choose where to look." : ToUtf8(m_folder);
+-    for (bool cut = false; wide(where, 28 * u) > width - 108 * u; cut = true)
++    for (bool cut = false; Width(font, 28 * u, where) > strip_end.x - strip.x - 48 * u; cut = true)
+     {
+       size_t next = cut ? 4 : 1;
+       while (next < where.size() && (where[next] & 0xC0) == 0x80)
+         ++next;
+       where = "..." + where.substr(next);
+     }
+-    list->AddText(font, 28 * u, {a.x + 54 * u, a.y + 118 * u}, SOFT, where.c_str());
++    Text(list, font, 28 * u, {strip.x + 24 * u, strip.y + 12 * u}, SOFT_INK, where);
+ 
++    const ImVec2 well{a.x + 46 * u, a.y + 222 * u}, well_end{b.x - 46 * u, well.y + 32 * u + ROWS * row};
++    Well(list, well, well_end, u);
+     m_row_height = row;
+-    m_rows = {a.x + 30 * u, a.y + 172 * u, b.x - 30 * u, a.y + 172 * u + ROWS * row};
++    m_rows = {well.x + 22 * u, well.y + 18 * u, well_end.x - 22 * u, well.y + 18 * u + ROWS * row};
+     if (m_entries.empty() || (m_entries.size() == 1 && m_entries[0].up))
+     {
+-      list->AddText(font, 32 * u, {a.x + 54 * u, m_rows.y + (m_entries.empty() ? 0 : row) + 14 * u}, SOFT,
+-                    m_unreadable ? "This folder can't be opened." : "There are no folders or disc images here.");
++      Text(list, font, 31 * u, {m_rows.x + 28 * u, m_rows.y + (m_entries.empty() ? 0 : row) + 15 * u},
++           SOFT_INK, m_unreadable ? "This folder can't be opened." : "There are no folders or disc images here.");
+     }
++    const bool scrolls = int(m_entries.size()) > ROWS;
+     for (int i = m_first; i < std::min(int(m_entries.size()), m_first + ROWS); ++i)
+     {
+       const Entry& entry = m_entries[i];
+       const ImVec2 at{m_rows.x, m_rows.y + (i - m_first) * row};
+-      const bool selected = i == m_selected;
+-      const ImVec4 area{at.x, at.y, m_rows.z - 24 * u, at.y + row};
+-      if (selected)
+-        list->AddRectFilled({area.x, area.y + 3 * u}, {area.z, area.w - 3 * u}, GREEN, 18 * u);
+-      else if (Inside(area, mouse.x, mouse.y))
+-        list->AddRectFilled({area.x, area.y + 3 * u}, {area.z, area.w - 3 * u}, PILL, 18 * u);
+-      DrawIcon(list, entry, {at.x + 46 * u, at.y + row / 2}, u, selected ? DARK : EDGE);
++      const ImVec2 end{m_rows.z - (scrolls ? 34 * u : 0), at.y + row - 10 * u};
++      const float middle = (at.y + end.y) / 2;
++      Line(list, at, end, u, i == m_selected, Inside({at.x, at.y, end.x, end.y}, mouse.x, mouse.y));
++      DrawIcon(list, entry, {at.x + 48 * u, middle}, u, SOFT_INK);
+       std::string name = entry.name;
+-      while (wide(name, 32 * u) > area.z - area.x - 110 * u)
++      while (Width(font, 31 * u, name) > end.x - at.x - 120 * u)
+       {
+-        size_t end = name.ends_with("...") ? name.size() - 3 : name.size();
++        size_t last = name.ends_with("...") ? name.size() - 3 : name.size();
+         do
+-          --end;
+-        while (end > 0 && (name[end] & 0xC0) == 0x80);
+-        name = name.substr(0, end) + "...";
++          --last;
++        while (last > 0 && (name[last] & 0xC0) == 0x80);
++        name = name.substr(0, last) + "...";
+       }
+-      list->AddText(font, 32 * u, {at.x + 86 * u, at.y + 15 * u}, selected ? DARK : WHITE, name.c_str());
++      Text(list, font, 31 * u, {at.x + 90 * u, middle - 15.5f * u}, INK, name);
+     }
+-    if (const int all = int(m_entries.size()); all > ROWS)
++    if (scrolls)
+     {
+-      const float x = m_rows.z - 12 * u, full = ROWS * row, bar = std::max(40 * u, full * ROWS / all);
++      const int all = int(m_entries.size());
++      const float x = m_rows.z - 20 * u, full = ROWS * row - 10 * u, bar = std::max(48 * u, full * ROWS / all);
+       const float y = m_rows.y + (full - bar) * m_first / (all - ROWS);
+-      list->AddRectFilled({x, m_rows.y}, {x + 8 * u, m_rows.y + full}, PILL, 4 * u);
+-      list->AddRectFilled({x, y}, {x + 8 * u, y + bar}, EDGE, 4 * u);
+-    }
+-
+-    float x = a.x + 54 * u;
+-    const float y = b.y - 74 * u;
+-    for (const auto& [button, does] : hints)
+-    {
+-      const float label = wide(button, 26 * u), pill = std::max(label + 26 * u, 44 * u);
+-      list->AddRectFilled({x, y}, {x + pill, y + 44 * u}, PILL, 22 * u);
+-      list->AddText(font, 26 * u, {x + (pill - label) / 2, y + 9 * u}, WHITE, button.c_str());
+-      list->AddText(font, 26 * u, {x + pill + 12 * u, y + 9 * u}, SOFT, does.c_str());
+-      x += pill + wide(does, 26 * u) + 48 * u;
++      list->AddRectFilled({x, m_rows.y}, {x + 20 * u, m_rows.y + full}, LINE_EDGE, 8 * u);
++      list->AddRectFilled({x, y}, {x + 20 * u, y + bar}, SOFT_INK, 8 * u);
++      list->AddRectFilled({x + 3 * u, y + 3 * u}, {x + 17 * u, y + bar - 3 * u}, BODY, 6 * u);
+     }
++    DrawHints(list, font, hints, (a.x + b.x) / 2, b.y - 54 * u, u);
+   }
+ 
+ private:
+--- a/lib/ModernGekko/tools/s2pets_setup.cpp
++++ b/lib/ModernGekko/tools/s2pets_setup.cpp
+@@ -165,84 +165,96 @@ struct Areas
+   ImVec4 close, button;
+ };
+ 
+-// Same look as the settings menu (src/menu/settings_menu.cpp). Returns where the buttons are.
++// Same look as the settings menu (src/menu/pets_look.h). Returns where the buttons are.
+ Areas Draw(const View& view, ImVec2 mouse)
+ {
+   const ImVec2 screen = ImGui::GetIO().DisplaySize;
+   ImDrawList* const list = ImGui::GetForegroundDrawList();
+   ImFont* const font = ImGui::GetFont();
+-  const float u = std::min(screen.y / 1080.0f, screen.x / 1200.0f);
+-  const float width = 1000 * u, wrap = width - 108 * u;
++  const float u = std::min(screen.y / 1080.0f, screen.x / 1340.0f);
++  const float width = 1200 * u, wrap = width - 188 * u;
+   const auto height_of = [&](const std::string& text, float size) {
+-    return text.empty() ? 0.0f : font->CalcTextSizeA(size, FLT_MAX, wrap, text.c_str()).y + 28 * u;
++    return text.empty() ? 0.0f : font->CalcTextSizeA(size, FLT_MAX, wrap, text.c_str()).y + 26 * u;
+   };
+-  const float head = 130 * u, bar = view.percent < 0 ? 0 : 84 * u;
+-  const float heading = height_of(view.heading, 36 * u), text = height_of(view.text, 28 * u);
+-  const float note = height_of(view.note, 28 * u), button = view.button.empty() ? 0 : 92 * u;
+-  const float height = head + heading + bar + text + note + button + 24 * u;
++  const float bar = view.percent < 0 ? 0 : 84 * u;
++  const float heading = height_of(view.heading, 38 * u), text = height_of(view.text, 30 * u);
++  const float note = height_of(view.note, 30 * u), button = view.button.empty() ? 0 : 112 * u;
++  const float inside = 40 * u + heading + bar + text + note + 14 * u;
++  const float height = 154 * u + inside + button + 56 * u;
+   const ImVec2 a{(screen.x - width) / 2, (screen.y - height) / 2}, b{a.x + width, a.y + height};
+-  list->AddRectFilled(a, b, PANEL, 28 * u);
+-  list->AddRect(a, b, EDGE, 28 * u, 0, 3 * u);
+-  list->AddText(font, 50 * u, {a.x + 48 * u, a.y + 36 * u}, WHITE, TITLE);
++  const ImVec4 hit = DrawFrame(list, font, a, b, u, mouse, TITLE, 94);
++  const ImVec2 well{a.x + 46 * u, a.y + 154 * u}, well_end{b.x - 46 * u, well.y + inside};
++  Well(list, well, well_end, u);
+ 
+-  const ImVec4 hit = DrawClose(list, {b.x, a.y}, u, mouse);
+-
+-  const float left = a.x + 54 * u;
+-  float y = a.y + head;
+-  list->AddText(font, 36 * u, {left, y}, WHITE, view.heading.c_str(), nullptr, wrap);
++  const float left = a.x + 94 * u, right = b.x - 94 * u;
++  float y = well.y + 40 * u;
++  Text(list, font, 38 * u, {left, y}, INK, view.heading, 0, wrap);
+   y += heading;
+   if (view.percent >= 0)
+   {
+     const std::string number = std::to_string(view.percent) + "%";
+-    const float right = b.x - 170 * u, bar_height = 40 * u;
+-    list->AddRectFilled({left, y}, {right, y + bar_height}, PILL, 18 * u);
+-    const float full = (right - left) * view.percent / 100;
+-    if (full >= 1)
++    const float bar_right = right - 116 * u, bar_height = 44 * u, round = 20 * u;
++    list->AddRectFilled({left, y}, {bar_right, y + bar_height}, SOFT_INK, round);
++    list->AddRectFilled({left + 4 * u, y + 4 * u}, {bar_right - 4 * u, y + bar_height - 4 * u}, LABEL, round);
++    if (const float full = (bar_right - left) * view.percent / 100; full >= 1)
+     {
+       list->PushClipRect({left, y}, {left + full, y + bar_height}, true);
+-      list->AddRectFilled({left, y}, {right, y + bar_height}, GREEN, 18 * u);
++      Shaded(list, {left + 4 * u, y + 4 * u}, {bar_right - 4 * u, y + bar_height - 4 * u}, round,
++             GREEN_LIGHT, GREEN);
+       list->PopClipRect();
+     }
+-    const float number_width = font->CalcTextSizeA(36 * u, FLT_MAX, 0, number.c_str()).x;
+-    list->AddText(font, 36 * u, {b.x - 54 * u - number_width, y + 2 * u}, WHITE, number.c_str());
++    Text(list, font, 38 * u, {right, y + 3 * u}, INK, number, 1);
+     y += bar;
+   }
+-  list->AddText(font, 28 * u, {left, y}, SOFT, view.text.c_str(), nullptr, wrap);
++  Text(list, font, 30 * u, {left, y}, SOFT_INK, view.text, 0, wrap);
+   y += text;
+   if (!view.note.empty())
+-    list->AddText(font, 28 * u, {left, y}, SOFT, view.note.c_str(), nullptr, wrap);
+-  y += note;
++    Text(list, font, 30 * u, {left, y}, SOFT_INK, view.note, 0, wrap);
+   ImVec4 press{};
+-  if (!view.button.empty())  // like the selected line of the settings menu
++  if (!view.button.empty())
+   {
+-    press = {a.x + 30 * u, y, b.x - 30 * u, y + 76 * u};
+-    list->AddRectFilled({press.x, press.y}, {press.z, press.w}, GREEN, 18 * u);
+-    const float label = font->CalcTextSizeA(36 * u, FLT_MAX, 0, view.button.c_str()).x;
+-    list->AddText(font, 36 * u, {(screen.x - label) / 2, y + 20 * u}, DARK, view.button.c_str());
++    const float half = std::max(190 * u, Width(font, 36 * u, view.button) / 2 + 50 * u);
++    press = {screen.x / 2 - half, well_end.y + 32 * u, screen.x / 2 + half, well_end.y + 104 * u};
++    Push(list, font, {press.x, press.y}, {press.z, press.w}, u, view.button);
+   }
+   return {hit, press};
+ }
+ 
+-// What the browser's buttons are called on the controller (0: on the keyboard).
+-std::vector<std::pair<std::string, std::string>> Hints(SDL_JoystickID pad)
++// The "Controller style" of the settings menu: 0 automatic, 1 GameCube, 2 Xbox.
++int ControllerStyle(const fs::path& settings)
++{
++  std::ifstream in(settings);
++  int style = 0;
++  for (std::string line; std::getline(in, line);)
++    if (line.starts_with("button_images="))
++      style = std::atoi(line.c_str() + 14);
++  return style;
++}
++
++// The browser's keys, or what its buttons are called on the controller (0: no controller in use).
++std::vector<Hint> Hints(SDL_JoystickID pad, int style)
+ {
+   if (pad == 0)
+-    return {{"Up/Down", "Choose"}, {"Enter", "Open"}, {"Backspace", "Back"}};
+-  const auto name = [&](SDL_GamepadButton button, const char* otherwise) {
+-    switch (SDL_GetGamepadButtonLabel(SDL_GetGamepadFromID(pad), button))
+-    {
+-    case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+-    case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+-    case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+-    case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+-    case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+-    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+-    default: return otherwise;
+-    }
++    return {{{{Key::Cap, "Arrow keys"}}, "Choose"},
++            {{{Key::Cap, "Enter"}}, "Open"},
++            {{{Key::Cap, "Backspace"}}, "Back"}};
++  const auto button = [&](SDL_GamepadButton which, const char* otherwise) -> Key {
++    if (style == 0)
++      switch (SDL_GetGamepadButtonLabel(SDL_GetGamepadFromID(pad), which))
++      {
++      case SDL_GAMEPAD_BUTTON_LABEL_A: return {Key::Round, "A"};
++      case SDL_GAMEPAD_BUTTON_LABEL_B: return {Key::Round, "B"};
++      case SDL_GAMEPAD_BUTTON_LABEL_X: return {Key::Round, "X"};
++      case SDL_GAMEPAD_BUTTON_LABEL_Y: return {Key::Round, "Y"};
++      case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return {Key::Shoulder, "Cross"};
++      case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return {Key::Shoulder, "Circle"};
++      default: break;
++      }
++    return {Key::Round, otherwise};
+   };
+-  return {{"D-pad", "Choose"},
+-          {name(SDL_GAMEPAD_BUTTON_SOUTH, "A"), "Open"},
+-          {name(SDL_GAMEPAD_BUTTON_EAST, "B"), "Back"}};
++  return {{{{Key::Cross, ""}}, "Choose"},
++          {{button(SDL_GAMEPAD_BUTTON_SOUTH, "A")}, "Open"},
++          {{button(SDL_GAMEPAD_BUTTON_EAST, "B")}, "Back"}};
+ }
+ 
+ struct Step
+@@ -250,7 +262,7 @@ struct Step
+   int from, to;  // percent of the whole
+   const char* heading;
+ };
+-// Shares of the time measured on an ASUS ROG Ally.
++// Shares of the time measured on an ASUS ROG Ally, see docs/BUILD_LINUX.md.
+ constexpr Step STEPS[] = {{0, 0, "Checking your disc image"},
+                           {0, 1, "Copying the game's files from your disc image"},
+                           {1, 2, "Translating the game for this computer"},
+@@ -376,6 +388,7 @@ int main(int, char**)
+   bool quit = false;
+   int frames = 0;
+   SDL_JoystickID pad_used = 0;  // the controller used last; 0: mouse and keyboard
++  const int style = ControllerStyle(user / "settings.ini");
+   int held = 0, stick = 0;      // the direction held on the controller
+   Uint64 repeat_at = 0;
+   const auto picked = [&](const fs::path& image) {
+@@ -447,8 +460,12 @@ int main(int, char**)
+     if (SDL_GetMouseFocus() == window)
+       SDL_GetMouseState(&mouse_x, &mouse_y);
+     Areas areas{};
++    const ImVec2 screen = io.DisplaySize;
++    ImGui::GetForegroundDrawList()->AddRectFilledMultiColor(
++        {0, 0}, screen, IM_COL32(74, 96, 152, 255), IM_COL32(40, 56, 108, 255), IM_COL32(18, 26, 60, 255),
++        IM_COL32(50, 68, 120, 255));
+     if (browser.IsOpen())
+-      browser.Draw({mouse_x, mouse_y}, Hints(pad_used));
++      browser.Draw({mouse_x, mouse_y}, Hints(pad_used, style));
+     else
+       areas = Draw(view, {mouse_x, mouse_y});
+     ImGui::Render();
+@@ -469,6 +486,14 @@ int main(int, char**)
+     do
+     {
+       ImGui_ImplSDL3_ProcessEvent(&event);
++      // The hints follow what is in use: the mouse counts once it really moves.
++      if ((event.type == SDL_EVENT_MOUSE_MOTION && std::abs(event.motion.xrel) + std::abs(event.motion.yrel) > 1) ||
++          event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL)
++        pad_used = 0;
++      else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(event.gaxis.value) > 18000)
++        pad_used = event.gaxis.which;
++      else if (event.type == SDL_EVENT_GAMEPAD_REMOVED && event.gdevice.which == pad_used)
++        pad_used = 0;
+       if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+         quit = true;
+       else if (event.type == SDL_EVENT_GAMEPAD_ADDED)
+@@ -538,8 +563,6 @@ int main(int, char**)
+         if (to != stick)
+         {
+           stick = to;
+-          if (to != 0)
+-            pad_used = event.gaxis.which;
+           hold(to);
+         }
+       }
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/Common/GameHooks.h
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/Common/GameHooks.h
+@@ -17,6 +17,7 @@ enum class MenuKey
+   Accept,
+   Back,
+   SwitchFullscreen,  // Alt+Enter
++  Other,             // any other key: only tells that the keyboard is in use
+ };
+ 
+ // Window thread. True: the menu used it, the game must not see it.
+@@ -29,6 +30,8 @@ inline void (*pad_poll)(GCPadStatus* status) = nullptr;
+ inline void (*draw_overlay)() = nullptr;
+ 
+ inline std::atomic<bool> menu_open{false};
++// The player chose to quit; the window closes as if by its own button.
++inline std::atomic<bool> quit_requested{false};
+ // Wanted window: 0 windowed, 1 borderless, 2 fullscreen; -1 as configured. Read by the window thread.
+ inline std::atomic<int> display_mode{-1};
+ // Width of flat drawing (panels, movies) relative to the picture; 0.75 for a 4:3 game in 16:9.
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/Core/HW/GCPadEmu.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/Core/HW/GCPadEmu.cpp
+@@ -322,7 +322,7 @@ void GCPad::LoadDefaults(const ControllerInterface& ciface)
+ 
+   // Triggers
+   m_triggers->SetControlExpression(0, "`Q`");  // L
+-  m_triggers->SetControlExpression(1, "`W`");  // R
++  m_triggers->SetControlExpression(1, "`E`");  // R
+ #endif
+ }
+ 
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/Platform.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/Platform.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include <cstdio>
+ 
++#include "Common/GameHooks.h"
+ #include "Core/HW/ProcessorInterface.h"
+ #include "Core/IOS/IOS.h"
+ #include "Core/IOS/STM/STM.h"
+@@ -24,6 +25,8 @@ void Platform::SetTitle(const std::string& title)
+ 
+ void Platform::UpdateRunningFlag()
+ {
++  if (GameHooks::quit_requested.exchange(false))
++    Stop();
+   if (m_save_state_requested.TestAndClear())
+   {
+     std::fprintf(stderr, "[nogui] SIGUSR1: saving state to slot 1\n");
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/PlatformWin32.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/PlatformWin32.cpp
+@@ -398,7 +398,7 @@ static bool MenuKeyPressed(WPARAM key)
+   case VK_ESCAPE:
+     return GameHooks::menu_key(MenuKey::Back);
+   default:
+-    return false;
++    return GameHooks::menu_key(MenuKey::Other);
+   }
+ }
+ 
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/PlatformX11.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/PlatformX11.cpp
+@@ -238,7 +238,7 @@ static bool MenuKeyPressed(KeySym key)
+   case XK_Escape:
+     return GameHooks::menu_key(MenuKey::Back);
+   default:
+-    return false;
++    return GameHooks::menu_key(MenuKey::Other);
+   }
+ }
+ 
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/InputCommon/ControllerEmu/ControlGroup/ControlGroup.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/InputCommon/ControllerEmu/ControlGroup/ControlGroup.cpp
+@@ -119,6 +119,8 @@ void ControlGroup::UpdateReferences(ciface::ExpressionParser::ControlEnvironment
+ 
+ void ControlGroup::SetControlExpression(int index, const std::string& expression)
+ {
++  // Other threads read it: the game's, and the settings menu's list of controls.
++  const auto lock = EmulatedController::GetStateLock();
+   controls.at(index)->control_ref->SetExpression(expression);
+ }
+ 
