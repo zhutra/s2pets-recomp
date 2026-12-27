@@ -1,20 +1,12 @@
 #!/bin/bash
-# Builds the game from your own disc image. The first start runs this; it also works by hand:
-#   scripts/setup_game.sh /path/to/your-disc.iso
-# Without a disc image it carries on with the files copied earlier.
-# Everything stays on this computer. The disc image is only read. It can be stopped at any time: the
-# next run carries on where that is safe, and starts the rest again.
-#
-# Lines starting with "::" are for the window:  ::step 2/4 text   ::progress 0-100   ::error text
-# Folders can be changed for tests: S2PETS_GAME_DIR, S2PETS_WORK_DIR, S2PETS_MODULE.
 set -u
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 GAME=${S2PETS_GAME_DIR:-$ROOT/extracted/G4OE69}
 WORK=${S2PETS_WORK_DIR:-$ROOT/build/setup}
 MODULE=${S2PETS_MODULE:-$ROOT/build/play/gG4OE69_recomp.so}
-TOOLS=$ROOT/tools  # the compiler that comes with this program, see scripts/linux_tools.sh
-DOL_SHA256=52f29ee05b2441da3fcae2e0044347c71a343950052ed49cf3628666c466de60  # USA disc, G4OE69
-FILES_SHA256=662e296996f68415280bf9df7b8e96e26f5b13f0d102d446d2b664453c61da91  # all files of that disc
+TOOLS=$ROOT/tools
+DOL_SHA256=52f29ee05b2441da3fcae2e0044347c71a343950052ed49cf3628666c466de60
+FILES_SHA256=662e296996f68415280bf9df7b8e96e26f5b13f0d102d446d2b664453c61da91
 RECOMPILER=$ROOT/build/dolrecomp-fixed/dolrecomp
 PORT=$ROOT/lib/ModernGekko/build/moderngekko-port
 PATCHES=$ROOT/lib/ModernGekko/build/system/GameSettings/G4OE69.ini
@@ -22,8 +14,7 @@ ENGINE=$ROOT/lib/ModernGekko/vendor/dolphin
 
 step() { echo "::step $1/4 $2"; echo "::progress 0"; }
 fail() { [ -z "${watch:-}" ] || kill "$watch" 2>/dev/null; echo "::error $*"; exit 1; }
-# The parts below run in the background as "setup_game.sh --build" and "--compile".
-if [ "${1:-}" = --compile ]; then  # <source> <number> <total>; the settings come from --build
+if [ "${1:-}" = --compile ]; then
   shift
   o=$OBJECTS/$2.o
   if [ ! -f "$o" ]; then
@@ -36,12 +27,10 @@ fi
 if [ "${1:-}" = --build ]; then
   gen=$2; export OBJECTS=$3 LD_LIBRARY_PATH=$TOOLS/lib
   jobs=$(($(nproc) > 2 ? $(nproc) - 2 : 1))
-  # About 1 GB of memory per job is safe.
   mem=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ "$mem" -ge 1 ] || mem=1
   [ "$jobs" -le "$mem" ] || jobs=$mem
   mkdir -p "$OBJECTS"; cd "$OBJECTS" || exit 1
   "$PORT" module-tables "$gen" module_tables.inc || exit 1
-  # Short names without spaces, wherever this program is.
   ln -sfn "$ENGINE" engine; ln -sfn "$gen" code; ln -sfn "$TOOLS/sysroot" sysroot; ln -sfn "$ROOT/scripts/linux/game.profdata" profile
   common="--sysroot=sysroot -march=native -O2 -flto=thin"
   export CFLAGS="$common -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -fno-fast-math -DNDEBUG
@@ -74,8 +63,6 @@ if [ -n "$DISC" ]; then
 fi
 for f in "$RECOMPILER" "$PORT" "$TOOLS/bin/clang"; do [ -x "$f" ] || fail "A part of this program is missing: $f"; done
 for f in "$PATCHES" "$ROOT/scripts/linux/game.profdata"; do [ -f "$f" ] || fail "A part of this program is missing: $f"; done
-# Runs one tool in the background, in a process group of its own, and waits for it, so that closing the
-# window can stop it with everything it has started.
 TOOL_PID=$WORK/tool.pid
 tool() {
   LD_LIBRARY_PATH=$TOOLS/lib setsid bash -c 'echo $$ > "$0"; exec "$@"' "$TOOL_PID" "$@" </dev/null 9>&- &
@@ -91,7 +78,6 @@ stopped() {
 }
 trap stopped TERM INT HUP
 mkdir -p "$WORK" "$(dirname "$MODULE")" "$(dirname "$GAME")" || fail "Can't write to this folder: $ROOT"
-# Only one at a time. If the computer went off or the window was killed, a tool may still be running.
 exec 9> "$WORK/lock"
 flock -w 6 9 || fail "The game is already being prepared in another window."
 if [ -s "$TOOL_PID" ]; then
@@ -101,7 +87,6 @@ if [ -s "$TOOL_PID" ]; then
   fi
   rm -f -- "$TOOL_PID"
 fi
-# If the window is gone without having closed this script, stop too.
 ( while kill -0 $PPID 2>/dev/null; do sleep 2; done; kill -TERM $$ ) 9>&- >/dev/null 2>&1 & watch=$!
 free=$(df -Pk "$WORK" | awk 'NR==2{print int($4/1048576)}')
 [ -f "$GAME/sys/main.dol" ] || [ "$free" -ge 3 ] || fail "Not enough free disk space: 3 GB are needed, $free GB are free."
@@ -128,7 +113,7 @@ fi
 
 step 3 "Translating the game into C code"
 gen=$WORK/code
-made_by=$(sha256sum "$RECOMPILER" "$PORT" "$PATCHES" | cut -d' ' -f1 | tr '\n' ' ')  # finished earlier, by the same tools?
+made_by=$(sha256sum "$RECOMPILER" "$PORT" "$PATCHES" | cut -d' ' -f1 | tr '\n' ' ')
 if [ "$(cat "$gen/finished" 2>/dev/null)" != "$made_by" ]; then
   rm -rf -- "$gen" "$WORK/objects"; mkdir -p "$gen"
 tool "$PORT" patch-dol "$GAME" "$WORK/patched-main.dol" "$PATCHES" || fail "Preparing the game's program failed."
@@ -147,7 +132,6 @@ show() {
     printf '%s\n' "${line:0:300}"
   done
 }
-# The last command alone takes about 30% of the time; it leaves one file per finished part.
 while sleep 2; do
   parts=$(find "$WORK/objects/parts" -name 'llvmcache-*' 2>/dev/null | wc -l)
   [ "$parts" = 0 ] || echo "::progress $((70 + parts * 29 / $(find "$WORK/objects" -maxdepth 1 -name '*.o' | wc -l)))"

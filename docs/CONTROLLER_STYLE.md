@@ -5,13 +5,13 @@ The game shows buttons in three ways:
 ## 1. Pictures (nearly everything)
 
 The texts contain markers such as `<BUTTON_00>`, and the game puts a small picture there; on the
-GameCube disc there are eleven of them. The same file also holds the pictures of the Xbox version, 
-which this game never used. The setting "Controller style" copies the Xbox ones over the GameCube 
+GC disc there are eleven of them. The same file also holds the pictures of the Xbox version, 
+which this game never used. The setting "Controller style" copies the Xbox ones over the GC 
 ones in the running game's memory, from the player's own disc files.
 
 No picture from the game may be included in the release.
 
-| Button on an Xbox | GameCube | Size | Shown with "Xbox" |
+| Button on an Xbox | GC | Size | Shown with "Xbox" |
 |---|---|---|---|
 | A | `button_ngc_a` | 32x32 | from the disc (`button_xbx_a`) |
 | B | `button_ngc_b` | 32x32 | from the disc (`button_xbx_b`) |
@@ -27,7 +27,7 @@ No picture from the game may be included in the release.
 
 ## 2. Pictures that are not in the texts
 
-Neither names a GameCube button:
+Neither names a GC button:
 
 - The green pause symbol in the pause menu
 - The silver D-pad (`d_pad_callout`, 32x32)

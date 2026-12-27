@@ -1,6 +1,4 @@
 #!/bin/bash
-# For the package scripts: collects the licence of everything in the programs, and where its source code is.
-#   scripts/licences.sh linux|windows <folder> [unpacked llvm-mingw, for windows]
 set -eu
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 SYSTEM=$1 OUT=$2 LLVM=${3:-}
@@ -16,7 +14,7 @@ cp -- "$E/COPYING" "$OUT/Dolphin.txt"
 mkdir -p "$OUT/Dolphin-LICENSES"; cp -- "$E"/LICENSES/* "$OUT/Dolphin-LICENSES/"
 cp -- "$E/Data/Sys/GC/font-licenses.txt" "$OUT/fonts.txt"
 cp -- "$E/Data/Sys/Resources/OSD_Font_VeraMono_Copyright.txt" "$OUT/font-Bitstream-Vera.txt"
-cp -- "$ROOT/licences/Karla.txt" "$OUT/font-Karla.txt"
+cp -- "$ROOT/licenses/Karla.txt" "$OUT/font-Karla.txt"
 
 both=(SDL:SDL/SDL/LICENSE.txt DearImGui:imgui/imgui/LICENSE.txt ImPlot:implot/implot/LICENSE glslang:glslang/glslang/LICENSE.txt
   Vulkan-Headers:Vulkan-Headers/LICENSE.md VulkanMemoryAllocator:VulkanMemoryAllocator/LICENSE.txt SFML:SFML/SFML/license.md
@@ -30,7 +28,6 @@ windows=(cubeb:cubeb/cubeb/LICENSE SPIRV-Cross:spirv_cross/SPIRV-Cross/LICENSE w
   liblzma:liblzma/COPYING Zstandard:zstd/zstd/LICENSE)
 [ "$SYSTEM" = linux ] || both+=("${windows[@]}")
 for l in "${both[@]}"; do cp -- "$X/${l#*:}" "$OUT/libraries/${l%%:*}.txt"; done
-# These two have their licence at the start of their source files.
 { sed '/^#/,$d' "$X/Bochs_disasm/disasm.h"; cat "$X/libusb/libusb/COPYING"; } > "$OUT/libraries/Bochs-disassembler.txt"
 { sed '/\*\//q' "$X/FreeSurround/source/FreeSurroundDecoder.cpp"; cat "$E/LICENSES/GPL-2.0-or-later.txt"; } > "$OUT/libraries/FreeSurround.txt"
 
@@ -58,9 +55,9 @@ fi
     echo "  https://launchpad.net/ubuntu/+source/gcc-mingw-w64/26.1"
     echo "  https://launchpad.net/ubuntu/+source/mingw-w64/11.0.1-3build1"
   else
-    echo "The compiler and the libraries in tools/ come unchanged from Ubuntu 24.04. Their licences are in"
-    echo "tools/licences. The exact source code of each is free to download from Ubuntu:"
-    grep -o 'source: [^)]*' "$OUT/../tools/licences/packages.txt" | sort -u | while read -r _ name version; do
+    echo "The compiler and the libraries in tools/ come unchanged from Ubuntu 24.04. Their licenses are in"
+    echo "tools/licenses. The exact source code of each is free to download from Ubuntu:"
+    grep -o 'source: [^)]*' "$OUT/../tools/licenses/packages.txt" | sort -u | while read -r _ name version; do
       echo "  https://launchpad.net/ubuntu/+source/$name/${version//+/%2B}"
     done
   fi
