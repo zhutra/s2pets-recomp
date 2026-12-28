@@ -1,5 +1,9 @@
 #!/bin/bash
 set -u
+if [ -n "${S2PETS_SYSTEM_LIBRARY_PATH+x}" ]; then
+  LD_LIBRARY_PATH=$S2PETS_SYSTEM_LIBRARY_PATH; unset S2PETS_SYSTEM_LIBRARY_PATH
+  [ -n "$LD_LIBRARY_PATH" ] || unset LD_LIBRARY_PATH
+fi
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 GAME=${S2PETS_GAME_DIR:-$ROOT/extracted/G4OE69}
 WORK=${S2PETS_WORK_DIR:-$ROOT/build/setup}
@@ -19,18 +23,18 @@ if [ "${1:-}" = --compile ]; then
   o=$OBJECTS/$2.o
   if [ ! -f "$o" ]; then
     # shellcheck disable=SC2086
-    "$TOOLS/bin/clang" $CFLAGS -c "$1" -o "$o.part" && mv -- "$o.part" "$o" || exit 255
+    LD_LIBRARY_PATH=$TOOLS/lib "$TOOLS/bin/clang" $CFLAGS -c "$1" -o "$o.part" && mv -- "$o.part" "$o" || exit 255
   fi
   echo "[$(find "$OBJECTS" -name '*.o' | wc -l)/$3] $(basename "$1")"
   exit 0
 fi
 if [ "${1:-}" = --build ]; then
-  gen=$2; export OBJECTS=$3 LD_LIBRARY_PATH=$TOOLS/lib
+  gen=$2; export OBJECTS=$3
   jobs=$(($(nproc) > 2 ? $(nproc) - 2 : 1))
   mem=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ "$mem" -ge 1 ] || mem=1
   [ "$jobs" -le "$mem" ] || jobs=$mem
   mkdir -p "$OBJECTS"; cd "$OBJECTS" || exit 1
-  "$PORT" module-tables "$gen" module_tables.inc || exit 1
+  LD_LIBRARY_PATH=$TOOLS/lib "$PORT" module-tables "$gen" module_tables.inc || exit 1
   ln -sfn "$ENGINE" engine; ln -sfn "$gen" code; ln -sfn "$TOOLS/sysroot" sysroot; ln -sfn "$ROOT/scripts/linux/game.profdata" profile
   common="--sysroot=sysroot -march=native -O2 -flto=thin"
   export CFLAGS="$common -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -fno-fast-math -DNDEBUG
@@ -46,7 +50,7 @@ if [ "${1:-}" = --build ]; then
     nice -n 10 xargs -L 1 -P "$jobs" bash "$ROOT/scripts/setup_game.sh" --compile || exit 1
   for i in $(seq ${#sources[@]}); do echo "$i.o"; done > objects.txt
   # shellcheck disable=SC2086
-  nice -n 10 "$TOOLS/bin/clang" $common -O3 -fPIC -shared -fuse-ld=lld -Wl,--thinlto-cache-dir=parts \
+  LD_LIBRARY_PATH=$TOOLS/lib nice -n 10 "$TOOLS/bin/clang" $common -O3 -fPIC -shared -fuse-ld=lld -Wl,--thinlto-cache-dir=parts \
     -Wl,-soname,gG4OE69_recomp.so -Xlinker --version-script=engine/module-template/module.exports \
     -o gG4OE69_recomp.so @objects.txt -lm
   exit
@@ -65,7 +69,7 @@ for f in "$RECOMPILER" "$PORT" "$TOOLS/bin/clang"; do [ -x "$f" ] || fail "A par
 for f in "$PATCHES" "$ROOT/scripts/linux/game.profdata"; do [ -f "$f" ] || fail "A part of this program is missing: $f"; done
 TOOL_PID=$WORK/tool.pid
 tool() {
-  LD_LIBRARY_PATH=$TOOLS/lib setsid bash -c 'echo $$ > "$0"; exec "$@"' "$TOOL_PID" "$@" </dev/null 9>&- &
+  setsid bash -c 'echo $$ > "$0"; exec "$@"' "$TOOL_PID" "$@" </dev/null 9>&- &
   wait $!
 }
 stopped() {
@@ -101,7 +105,7 @@ else
   while sleep 1; do
     mb=$(du -sm "$part" 2>/dev/null | cut -f1); echo "::progress $((${mb:-0} * 100 / 1010))"
   done 9>&- & meter=$!
-  tool "$RECOMPILER" extract "$DISC" "$part"; rc=$?
+  tool env "LD_LIBRARY_PATH=$TOOLS/lib" "$RECOMPILER" extract "$DISC" "$part"; rc=$?
   kill $meter 2>/dev/null
   all=$(cd "$part" 2>/dev/null && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
   if [ $rc != 0 ] || [ "$all" != "$FILES_SHA256" ]; then
@@ -116,8 +120,8 @@ gen=$WORK/code
 made_by=$(sha256sum "$RECOMPILER" "$PORT" "$PATCHES" | cut -d' ' -f1 | tr '\n' ' ')
 if [ "$(cat "$gen/finished" 2>/dev/null)" != "$made_by" ]; then
   rm -rf -- "$gen" "$WORK/objects"; mkdir -p "$gen"
-tool "$PORT" patch-dol "$GAME" "$WORK/patched-main.dol" "$PATCHES" || fail "Preparing the game's program failed."
-tool "$RECOMPILER" -j"$(($(nproc) > 2 ? $(nproc) - 2 : 1))" --backend=c --cpu gekko --gamecube \
+tool env "LD_LIBRARY_PATH=$TOOLS/lib" "$PORT" patch-dol "$GAME" "$WORK/patched-main.dol" "$PATCHES" || fail "Preparing the game's program failed."
+tool env "LD_LIBRARY_PATH=$TOOLS/lib" "$RECOMPILER" -j"$(($(nproc) > 2 ? $(nproc) - 2 : 1))" --backend=c --cpu gekko --gamecube \
   "$WORK/patched-main.dol" "$gen" > "$WORK/translate.log" 2>&1 || { tail -5 "$WORK/translate.log"; fail "Translating the game failed."; }
 [ -f "$gen/generated/generated.h" ] && cp -- "$WORK/patched-main.dol" "$gen/generated/main.dol" || fail "Translating the game failed."
 echo "$made_by" > "$gen/finished"

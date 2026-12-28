@@ -18,14 +18,18 @@ fi
 cat > "$APP/AppRun" <<'START'
 #!/bin/bash
 HERE=$(dirname "$(readlink -f "$0")")
-case ${HERE##*/} in appimage_extracted_*) keep= ;; *) keep=1 ;; esac
-if [ -z "$keep" ] || [ ! -w "$HERE" ]; then
-  DATA=${XDG_DATA_HOME:-$HOME/.local/share}/ts2-pets-recompiled
-  export S2PETS_USER_DIR=${S2PETS_USER_DIR:-$DATA/play}
-  export S2PETS_GAME_DIR=${S2PETS_GAME_DIR:-$DATA/extracted/G4OE69}
-  export S2PETS_MODULE=${S2PETS_MODULE:-$DATA/build/play/gG4OE69_recomp.so}
-  export S2PETS_WORK_DIR=${S2PETS_WORK_DIR:-$DATA/build/setup}
+if [ -n "${RECOMPLAUNCHER_DATA:-}" ]; then DATA=$RECOMPLAUNCHER_DATA
+elif [ "${RECOMPLAUNCHER:-}" = 1 ]; then DATA=$HERE/recompdata
+else DATA=${XDG_DATA_HOME:-$HOME/.local/share}/ts2-pets-recompiled
 fi
+mkdir -p "$DATA/play" "$DATA/cache/game" || exit 1
+DATA=$(cd "$DATA" && pwd)
+[ -e "$DATA/play/Cache" ] || ln -sfn ../cache/game "$DATA/play/Cache"
+if [ "${RECOMPLAUNCHER:-}" = 1 ] || [ -n "${RECOMPLAUNCHER_DATA:-}" ]; then export XDG_CACHE_HOME=$DATA/cache; fi
+export S2PETS_USER_DIR=$DATA/play
+export S2PETS_GAME_DIR=$DATA/extracted/G4OE69
+export S2PETS_MODULE=$DATA/build/play/gG4OE69_recomp.so
+export S2PETS_WORK_DIR=$DATA/build/setup
 exec "$HERE/scripts/run_linux.sh" "$@"
 START
 chmod +x "$APP/AppRun"

@@ -55,10 +55,13 @@ fi
     echo "  https://launchpad.net/ubuntu/+source/gcc-mingw-w64/26.1"
     echo "  https://launchpad.net/ubuntu/+source/mingw-w64/11.0.1-3build1"
   else
-    echo "The compiler and the libraries in tools/ come unchanged from Ubuntu 24.04. Their licenses are in"
-    echo "tools/licenses. The exact source code of each is free to download from Ubuntu:"
+    echo "The compiler and the libraries in tools/ come unchanged from Ubuntu $(. /etc/os-release; echo "$VERSION_ID") or, for LLVM,"
+    echo "from there or apt.llvm.org. Their licenses are in tools/licenses. The exact source code of each is free to download:"
     grep -o 'source: [^)]*' "$OUT/../tools/licenses/packages.txt" | sort -u | while read -r _ name version; do
-      echo "  https://launchpad.net/ubuntu/+source/$name/${version//+/%2B}"
+      case $version in
+        *~++*) echo "  https://apt.llvm.org/$(. /etc/os-release; echo "$VERSION_CODENAME")/pool/main/l/$name/ ($version)" ;;
+        *) echo "  https://launchpad.net/ubuntu/+source/$name/${version//+/%2B}" ;;
+      esac
     done
   fi
 } > "$OUT/SOURCE-CODE.txt"

@@ -2,6 +2,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 OUT=$ROOT/tools; NEW=$ROOT/tools.new; LLVM=/usr/lib/llvm-18; ARCH=x86_64-linux-gnu
+GCC=$(dirname "$(readlink -f "$("${CC:-gcc}" -print-libgcc-file-name)")"); GCC=${GCC##*/}
 rm -rf -- "$NEW"; mkdir -p "$NEW"/{bin,lib/clang/18,licenses,sysroot}
 used=$(mktemp)
 take() { mkdir -p "$(dirname "$2")"; cp -L -- "$1" "$2"; readlink -f -- "$1" >> "$used"; echo "$1" >> "$used"; }
@@ -30,7 +31,7 @@ dpkg -L libc6-dev | grep '^/usr/include/.*\.h$' | while read -r h; do take "$h" 
 for f in crti.o crtn.o libc.so libc_nonshared.a libm.so; do take /usr/lib/$ARCH/$f "$NEW/sysroot/usr/lib/$ARCH/$f"; done
 for f in libc.so.6 libm.so.6 libmvec.so.1 ld-linux-x86-64.so.2 libgcc_s.so.1; do take /lib/$ARCH/$f "$NEW/sysroot/lib/$ARCH/$f"; done
 mkdir -p "$NEW/sysroot/lib64"; take /lib64/ld-linux-x86-64.so.2 "$NEW/sysroot/lib64/ld-linux-x86-64.so.2"
-for f in crtbegin.o crtbeginS.o crtendS.o libgcc.a libgcc_s.so; do take /usr/lib/gcc/$ARCH/13/$f "$NEW/sysroot/usr/lib/gcc/$ARCH/13/$f"; done
+for f in crtbegin.o crtbeginS.o crtendS.o libgcc.a libgcc_s.so; do take /usr/lib/gcc/$ARCH/$GCC/$f "$NEW/sysroot/usr/lib/gcc/$ARCH/$GCC/$f"; done
 
 while read -r f; do dpkg -S "$f" "${f#/usr}" 2>/dev/null || true; done < <(sort -u "$used") | grep -v diversion | cut -d: -f1 | tr ',' '\n' | tr -d ' ' | sort -u |
   while read -r p; do

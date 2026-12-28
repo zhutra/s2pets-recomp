@@ -1,0 +1,105 @@
+--- a/lib/ModernGekko/src/runtime/dolphin_runtime.cpp
++++ b/lib/ModernGekko/src/runtime/dolphin_runtime.cpp
+@@ -734,13 +734,13 @@
+   if (impl->config.headless) {
+     impl->config.audio.backend = BACKEND_NULLSOUND;
+   } else if (impl->config.audio.backend.empty() ||
+-             !std::ranges::contains(audio_backends,
+-                                    impl->config.audio.backend)) {
++             std::ranges::find(audio_backends,
++                                    impl->config.audio.backend) == audio_backends.end()) {
+     constexpr std::array preferred_backends = {
+         BACKEND_CUBEB, BACKEND_AUDIOUNIT, BACKEND_PULSEAUDIO, BACKEND_ALSA};
+     const auto preferred =
+         std::ranges::find_if(preferred_backends, [&](const char *backend) {
+-          return std::ranges::contains(audio_backends, backend);
++          return std::ranges::find(audio_backends, backend) != audio_backends.end();
+         });
+     impl->config.audio.backend =
+         preferred != preferred_backends.end() ? *preferred : BACKEND_NULLSOUND;
+--- a/lib/ModernGekko/tools/netplay_session.cpp
++++ b/lib/ModernGekko/tools/netplay_session.cpp
+@@ -453,7 +453,7 @@
+         std::min<std::size_t>(4, assigned + 4 - total_assigned);
+     for (const ControllerOption &controller : available) {
+       bool selected =
+-          std::ranges::contains(options.controllers, controller.device);
++          std::ranges::find(options.controllers, controller.device) != options.controllers.end();
+       ImGui::BeginDisabled(!selected &&
+                            options.controllers.size() >= local_limit);
+       if (ImGui::Checkbox(controller.label.c_str(), &selected)) {
+--- a/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/PlatformWayland.cpp
++++ b/lib/ModernGekko/vendor/dolphin/Source/Core/DolphinNoGUI/PlatformWayland.cpp
+@@ -134,7 +134,13 @@
+ constexpr xdg_surface_listener s_surface_listener = {PlatformWayland::SurfaceConfigure};
+ constexpr xdg_toplevel_listener s_toplevel_listener = {
+     PlatformWayland::ToplevelConfigure, PlatformWayland::ToplevelClose,
+-    PlatformWayland::ToplevelConfigureBounds, PlatformWayland::ToplevelWmCapabilities};
++#ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
++    PlatformWayland::ToplevelConfigureBounds,
++#endif
++#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
++    PlatformWayland::ToplevelWmCapabilities,
++#endif
++};
+ constexpr wl_seat_listener s_seat_listener = {PlatformWayland::SeatCapabilities,
+                                               PlatformWayland::SeatName};
+ constexpr wl_keyboard_listener s_keyboard_listener = {
+@@ -151,10 +157,30 @@
+     PlatformWayland::PointerAxisSource,
+     PlatformWayland::PointerAxisStop,
+     PlatformWayland::PointerAxisDiscrete,
++#ifdef WL_POINTER_AXIS_VALUE120_SINCE_VERSION
+     PlatformWayland::PointerAxisValue120,
++#endif
++#ifdef WL_POINTER_AXIS_RELATIVE_DIRECTION_SINCE_VERSION
+     PlatformWayland::PointerAxisRelativeDirection,
++#endif
+ };
+ 
++// The newest versions whose events the tables above cover.
++#if defined(WL_POINTER_AXIS_RELATIVE_DIRECTION_SINCE_VERSION)
++constexpr uint32_t SEAT_VERSION = 9;
++#elif defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
++constexpr uint32_t SEAT_VERSION = 8;
++#else
++constexpr uint32_t SEAT_VERSION = 7;
++#endif
++#if defined(XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION)
++constexpr uint32_t WM_BASE_VERSION = 6;
++#elif defined(XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION)
++constexpr uint32_t WM_BASE_VERSION = 4;
++#else
++constexpr uint32_t WM_BASE_VERSION = 3;
++#endif
++
+ PlatformWayland::~PlatformWayland()
+ {
+   if (m_screensaver_inhibited)
+@@ -396,7 +422,8 @@
+   if (std::strcmp(interface, wl_compositor_interface.name) == 0)
+   {
+     platform->m_compositor = static_cast<wl_compositor*>(
+-        wl_registry_bind(registry, name, &wl_compositor_interface, std::min(version, 6u)));
++        wl_registry_bind(registry, name, &wl_compositor_interface,
++                         std::min({version, 6u, uint32_t(wl_compositor_interface.version)})));
+   }
+   else if (std::strcmp(interface, wl_shm_interface.name) == 0)
+   {
+@@ -406,13 +433,14 @@
+   else if (std::strcmp(interface, wl_seat_interface.name) == 0 && !platform->m_seat)
+   {
+     platform->m_seat = static_cast<wl_seat*>(
+-        wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 9u)));
++        wl_registry_bind(registry, name, &wl_seat_interface,
++                         std::min({version, SEAT_VERSION, uint32_t(wl_seat_interface.version)})));
+     wl_seat_add_listener(platform->m_seat, &s_seat_listener, platform);
+   }
+   else if (std::strcmp(interface, xdg_wm_base_interface.name) == 0)
+   {
+     platform->m_wm_base = static_cast<xdg_wm_base*>(
+-        wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, 6u)));
++        wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, WM_BASE_VERSION)));
+   }
+   else if (std::strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0)
+   {

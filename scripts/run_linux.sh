@@ -75,21 +75,20 @@ if [ $inside = 0 ]; then
   more=1
   while [ -n "$more" ]; do more=; for lib in $(missing); do add "$lib"; done; done
 fi
-export LD_LIBRARY_PATH=$LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+OWN=$LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 cd "$ROOT"
-launch=()
+launch=(env "LD_LIBRARY_PATH=$OWN")
 if [ $inside = 1 ]; then
-  launch=(distrobox-host-exec env "LD_LIBRARY_PATH=$LD_LIBRARY_PATH")
+  launch=(distrobox-host-exec env "LD_LIBRARY_PATH=$OWN")
   launch+=("MODERNGEKKO_SETTINGS=$S" "MODERNGEKKO_BUTTON_ART=$MODERNGEKKO_BUTTON_ART")
 fi
 if [ ! -f "$MODULE" ] || [ ! -f "$GAME/sys/main.dol" ]; then
-  setup=(env "S2PETS_ROOT=$ROOT" "S2PETS_USER_DIR=$USER_DIR" "S2PETS_GAME_DIR=$GAME" "S2PETS_MODULE=$MODULE"
+  setup=("${launch[@]}" "S2PETS_SYSTEM_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" "S2PETS_ROOT=$ROOT" "S2PETS_USER_DIR=$USER_DIR" "S2PETS_GAME_DIR=$GAME" "S2PETS_MODULE=$MODULE"
     ${S2PETS_WORK_DIR:+"S2PETS_WORK_DIR=$S2PETS_WORK_DIR"}
     "$ROOT/lib/ModernGekko/build/s2pets-setup")
-  if [ $inside = 1 ]; then setup=("${launch[@]}" "${setup[@]}"); fi
   rc=0; "${setup[@]}" || rc=$?
   if [ $rc = 2 ]; then exit 0; fi
   [ $rc = 0 ] || exit 1
 fi
-exec ${launch[@]+"${launch[@]}"} "$RUN" --game "$GAME" --module "$MODULE" --graphics Vulkan \
+exec "${launch[@]}" "$RUN" --game "$GAME" --module "$MODULE" --graphics Vulkan \
   --user-dir "$USER_DIR" ${args[@]+"${args[@]}"}
