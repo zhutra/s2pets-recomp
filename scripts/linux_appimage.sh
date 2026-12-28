@@ -34,8 +34,11 @@ cat > "$APP/ts2-pets-recompiled.desktop" <<'ENTRY'
 Type=Application
 Name=The Sims 2 Pets
 Exec=AppRun
+Icon=ts2-pets-recompiled
 Categories=Game;
 ENTRY
+cp -- "$ROOT/icon/pets.png" "$APP/ts2-pets-recompiled.png"
+cp -- "$ROOT/icon/pets.png" "$APP/.DirIcon"
 
 mkdir -p "$LIB"
 extra=(libX11-xcb.so.1 libXext.so.6 libdbus-1.so.3 libwayland-egl.so.1)
