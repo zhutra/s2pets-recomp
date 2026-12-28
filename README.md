@@ -43,7 +43,7 @@ Get the **Windows** or **Linux** download from the [**Releases** page](https://g
 2. Run the `.exe`, or the `.sh` or `.AppImage` 
 3. Choose "**Select disc**" and pick your disc image
 
-> Works on **Windows** 10 or newer (tested through Wine), **Linux** with glibc 2.38 or newer (2023)
+> **Windows** 10 or newer (tested through Wine), **Linux** with glibc 2.35 or newer (`.AppImage`), 2.38 or newer (`.sh`)
 
 iPhone, iPad and **macOS** are not part of this fork. You can find them at the [original repository](https://github.com/vladbondarenko97/sims2pets-ios).
 
@@ -70,11 +70,11 @@ Other controllers use the buttons in the same positions.
 
 Saves and settings are in the `play` folder, next to the program. The memory card is in `play/GC`.
 
+With [RecompLauncher](https://recomplauncher.com/), it's in `recompdata` inside the game's folder, and updates keep it.
+
 To update, unpack the new version into a **new** folder and copy your old `play` folder into it. Check that your save is there before you delete the old folder.
 
 If you open or install the AppImage, the `play` folder is in `~/.local/share/` instead. To update, just replace the `.AppImage` file.
-
-With [RecompLauncher](https://recomplauncher.com/) on Linux, it's in `recompdata` inside the game's folder, and updates keep it.
 
 ## Credits
 
@@ -88,8 +88,8 @@ With [RecompLauncher](https://recomplauncher.com/) on Linux, it's in `recompdata
 
 🛠️ **The compilers**
 
-- [LLVM, Clang and LLD 18](https://llvm.org) from Ubuntu 24.04 (Linux)
 - [llvm-mingw 20240619](https://github.com/mstorsjo/llvm-mingw) with [mingw-w64](https://www.mingw-w64.org) (Windows)
+- [LLVM, Clang and LLD 18](https://llvm.org) from Ubuntu 24.04 and apt.llvm.org (Linux)
 
 ## License
 
