@@ -34,7 +34,7 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 
 [![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/)
 
-Get the **Windows** or **Linux** download from the [Releases page](https://github.com/zhutra/s2pets-recomp/releases).
+Get the **Windows** or **Linux** download from the [**Releases** page](https://github.com/zhutra/s2pets-recomp/releases/latest).
 
 1. Unpack the download into a new folder
 2. Open the `.exe` file (Windows) or the `.sh` file (Linux)
