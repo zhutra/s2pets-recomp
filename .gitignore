@@ -1,4 +1,4 @@
-# The game, and everything made from it: never publish these
+# Never publish these
 extracted/
 build/
 build-*/
