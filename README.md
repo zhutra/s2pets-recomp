@@ -43,7 +43,8 @@ Get the **Windows** or **Linux** download from the [**Releases** page](https://g
 2. Run the `.exe`, or the `.sh` or `.AppImage` 
 3. Choose "**Select disc**" and pick your disc image
 
-> **Windows** 10 or newer (tested through Wine), **Linux** with glibc 2.35 or newer (`.AppImage`), 2.38 or newer (`.sh`)
+> **Windows** 10 or newer (tested through Wine)  
+> **Linux** with glibc 2.35 or newer (`.AppImage`), 2.38 or newer (`.sh`)
 
 iPhone, iPad and **macOS** are not part of this fork. You can find them at the [original repository](https://github.com/vladbondarenko97/sims2pets-ios).
 
