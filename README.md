@@ -1,4 +1,7 @@
-# TS2 Pets: Recompiled
+<p align="center">
+<img width="80" src="./icon/pets.png" />
+<h1 align="center">TS2 Pets: Recompiled</h1>
+</p>
 
 Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C, so it runs directly on your computer.
 
@@ -37,7 +40,7 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 Get the **Windows** or **Linux** download from the [**Releases** page](https://github.com/zhutra/s2pets-recomp/releases/latest).
 
 1. Unpack the download into a new folder
-2. Open the `.exe` file (Windows) or the `.sh` file (Linux)
+2. Run the `.exe`, or the `.sh` or `.AppImage` 
 3. Choose "**Select disc**" and pick your disc image
 
 > Works on **Windows** 10 or newer (tested through Wine), **Linux** with glibc 2.38 or newer (2023)
@@ -68,6 +71,10 @@ Other controllers use the buttons in the same positions.
 Saves and settings are in the `play` folder, next to the program. The memory card is in `play/GC`.
 
 To update, unpack the new version into a **new** folder and copy your old `play` folder into it. Check that your save is there before you delete the old folder.
+
+If you open or install the AppImage, the `play` folder is in `~/.local/share/` instead. To update, just replace the `.AppImage` file.
+
+With [RecompLauncher](https://recomplauncher.com/) on Linux, it's in `recompdata` inside the game's folder, and updates keep it.
 
 ## Credits
 
