@@ -57,13 +57,23 @@ fi
 
 unset MODERNGEKKO_UNLIMITED
 unset MODERNGEKKO_STATICRECOMP
-LIBS=$ROOT/build/play/lib
-missing() { ldd "$RUN" "$ROOT/lib/ModernGekko/build/s2pets-setup" 2>/dev/null | awk '/not found/{print $1}' | sort -u; }
+LIBS=$(dirname "$MODULE")/lib
+missing() { LD_LIBRARY_PATH=$LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} ldd "$RUN" "$ROOT/lib/ModernGekko/build/s2pets-setup" 2>/dev/null | awk '/not found/{print $1}' | sort -u; }
 inside=0
 if [ -e /run/.containerenv ] && command -v distrobox-host-exec >/dev/null; then inside=1; fi
 if [ $inside = 0 ]; then
   rm -rf -- "$LIBS"; mkdir -p "$LIBS"
-  for lib in $(missing); do [ ! -e "$ROOT/tools/lib/$lib" ] || ln -s "$ROOT/tools/lib/$lib" "$LIBS/$lib"; done
+  add() {
+    local d
+    for d in "$ROOT/tools/lib" "$ROOT/tools/desktop-lib"; do
+      if [ -e "$d/$1" ] && [ ! -e "$LIBS/$1" ]; then ln -s "$d/$1" "$LIBS/$1"; more=1; fi
+    done
+  }
+  for lib in libX11-xcb.so.1 libXext.so.6 libdbus-1.so.3 libwayland-egl.so.1; do
+    if LD_PRELOAD=$lib bash -c : 2>&1 | grep -q 'cannot be preloaded'; then add "$lib"; fi
+  done
+  more=1
+  while [ -n "$more" ]; do more=; for lib in $(missing); do add "$lib"; done; done
 fi
 export LD_LIBRARY_PATH=$LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 cd "$ROOT"
@@ -74,6 +84,7 @@ if [ $inside = 1 ]; then
 fi
 if [ ! -f "$MODULE" ] || [ ! -f "$GAME/sys/main.dol" ]; then
   setup=(env "S2PETS_ROOT=$ROOT" "S2PETS_USER_DIR=$USER_DIR" "S2PETS_GAME_DIR=$GAME" "S2PETS_MODULE=$MODULE"
+    ${S2PETS_WORK_DIR:+"S2PETS_WORK_DIR=$S2PETS_WORK_DIR"}
     "$ROOT/lib/ModernGekko/build/s2pets-setup")
   if [ $inside = 1 ]; then setup=("${launch[@]}" "${setup[@]}"); fi
   rc=0; "${setup[@]}" || rc=$?
