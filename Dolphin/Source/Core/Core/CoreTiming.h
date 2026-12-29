@@ -161,6 +161,7 @@ public:
 
   // Throttle the CPU to the specified target cycle.
   void Throttle(const s64 target_cycle);
+  void ResetThrottle(s64 cycle);
 
   // May be used from CPU or GPU thread.
   void SleepUntil(TimePoint time_point);
@@ -223,7 +224,6 @@ private:
 
   bool IsSpeedUnlimited() const;
   void UpdateSpeedLimit(s64 cycle, double new_speed);
-  void ResetThrottle(s64 cycle);
   TimePoint CalculateTargetHostTimeInternal(s64 target_cycle);
   void UpdateVISkip(TimePoint current_time, TimePoint target_time);
 

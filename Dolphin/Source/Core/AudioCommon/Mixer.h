@@ -191,6 +191,8 @@ private:
   WaveFileWriter m_wave_writer_dtk;
   WaveFileWriter m_wave_writer_dsp;
 
+  bool m_held = false;
+
   bool m_log_dtk_audio = false;
   bool m_log_dsp_audio = false;
 

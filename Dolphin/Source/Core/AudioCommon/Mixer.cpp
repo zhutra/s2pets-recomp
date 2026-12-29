@@ -11,6 +11,7 @@
 #include "AudioCommon/Enums.h"
 #include "Common/ChunkFile.h"
 #include "Common/CommonTypes.h"
+#include "Common/GameHooks.h"
 #include "Common/Logging/Log.h"
 #include "Common/MathUtil.h"
 #include "Common/Swap.h"
@@ -168,6 +169,10 @@ std::size_t Mixer::Mix(s16* samples, std::size_t num_samples)
 
   memset(samples, 0, num_samples * 2 * sizeof(s16));
 
+  const bool held = GameHooks::game_held;
+  if (held && m_held)
+    return num_samples;
+
   m_dma_mixer.Mix(samples, num_samples);
   m_streaming_mixer.Mix(samples, num_samples);
   for (std::size_t i = 0; i < m_wiimote_speaker_mixers.size(); ++i)
@@ -178,6 +183,18 @@ std::size_t Mixer::Mix(s16* samples, std::size_t num_samples)
   m_skylander_portal_mixer.Mix(samples, num_samples);
   for (auto& mixer : m_gba_mixers)
     mixer.Mix(samples, num_samples);
+
+  if (held != m_held && num_samples > 0)
+  {
+    for (std::size_t i = 0; i < num_samples; ++i)
+    {
+      const float part = static_cast<float>(i) / num_samples;
+      const float volume = held ? 1.0f - part : part;
+      samples[2 * i] = static_cast<s16>(samples[2 * i] * volume);
+      samples[2 * i + 1] = static_cast<s16>(samples[2 * i + 1] * volume);
+    }
+    m_held = held;
+  }
 
   return num_samples;
 }

@@ -5,12 +5,17 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <memory>
+#include <thread>
 
 #include "Common/ChunkFile.h"
 #include "Common/CommonTypes.h"
 #include "Common/Config/Config.h"
+#include "Common/GameHooks.h"
 #include "Common/Logging/Log.h"
 
 #include "VideoCommon/OnScreenDisplay.h"
@@ -24,21 +29,64 @@
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
 #include "Core/FifoPlayer/FifoPlayer.h"
+#include "Core/HW/CPU.h"
+#include "Core/HW/GCPad.h"
 #include "Core/HW/MMIO.h"
 #include "Core/HW/ProcessorInterface.h"
 #include "Core/HW/SI/SI.h"
 #include "Core/HW/SystemTimers.h"
 #include "Core/Movie.h"
+#include "Core/NetPlay/NetPlayProto.h"
 #include "Core/System.h"
 
 #include "DiscIO/Enums.h"
 
+#include "InputCommon/ControllerInterface/ControllerInterface.h"
+#include "InputCommon/GCPadStatus.h"
+
+#include "VideoCommon/AsyncRequests.h"
+#include "VideoCommon/Present.h"
 #include "VideoCommon/VideoBackendBase.h"
 #include "VideoCommon/VideoConfig.h"
 #include "VideoCommon/VideoEvents.h"
 
 namespace VideoInterface
 {
+static void HoldWhileMenuIsOpen(Core::System& system, u64 ticks)
+{
+  const auto open = [&] {
+    return GameHooks::menu_open && !GameHooks::quit_requested && GameHooks::pad_poll &&
+           system.GetCPU().GetState() == CPU::State::Running && !NetPlay::IsNetPlayRunning();
+  };
+  if (!open())
+    return;
+
+  using namespace std::chrono_literals;
+  GameHooks::game_held = true;
+  Pad::ResetRumble(0);
+  const auto drawn = std::make_shared<std::atomic<bool>>(true);
+  auto next = std::chrono::steady_clock::now();
+  while (open())
+  {
+    g_controller_interface.SetCurrentInputChannel(ciface::InputChannel::SerialInterface);
+    g_controller_interface.UpdateInput();
+    GCPadStatus status{};
+    GameHooks::pad_poll(&status);
+    if (drawn->exchange(false))
+    {
+      AsyncRequests::GetInstance()->PushEvent([drawn] {
+        if (g_presenter)
+          g_presenter->Present();
+        *drawn = true;
+      });
+    }
+    next = std::max(next + 16ms, std::chrono::steady_clock::now());
+    std::this_thread::sleep_until(next);
+  }
+  GameHooks::game_held = false;
+  system.GetCoreTiming().ResetThrottle(static_cast<s64>(ticks));
+}
+
 VideoInterfaceManager::VideoInterfaceManager(Core::System& system) : m_system(system)
 {
 }
@@ -721,6 +769,7 @@ void VideoInterfaceManager::Update(u64 ticks)
 
     Core::UpdateInputGate(!Config::Get(Config::MAIN_INPUT_BACKGROUND_INPUT),
                           Config::Get(Config::MAIN_LOCK_CURSOR));
+    HoldWhileMenuIsOpen(m_system, ticks);
     auto& si = m_system.GetSerialInterface();
     si.UpdateDevices();
     m_half_line_of_next_si_poll += 2 * si.GetPollXLines();

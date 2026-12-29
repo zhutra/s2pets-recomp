@@ -3,8 +3,14 @@
 
 #include "VideoBackends/Vulkan/VideoBackend.h"
 
+#include <algorithm>
+#include <vector>
+
+#include "Common/Config/Config.h"
 #include "Common/Logging/LogManager.h"
 #include "Common/MsgHandler.h"
+
+#include "Core/Config/GraphicsSettings.h"
 
 #include "VideoBackends/Vulkan/CommandBufferManager.h"
 #include "VideoBackends/Vulkan/ObjectCache.h"
@@ -25,6 +31,60 @@
 
 namespace Vulkan
 {
+static bool CanPresent(VkPhysicalDevice gpu, VkSurfaceKHR surface)
+{
+  if (surface == VK_NULL_HANDLE)
+    return true;
+
+  u32 count = 0;
+  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, nullptr);
+  for (u32 i = 0; i < count; i++)
+  {
+    VkBool32 supported = VK_FALSE;
+    if (vkGetPhysicalDeviceSurfaceSupportKHR(gpu, i, surface, &supported) == VK_SUCCESS &&
+        supported)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+static size_t SelectAdapter(const VulkanContext::GPUList& gpu_list, VkSurfaceKHR surface)
+{
+  const auto& location = Config::GFX_ADAPTER.GetLocation();
+  const bool chosen = Config::GetActiveLayerForConfig(location) != Config::LayerType::Base ||
+                      Config::GetLayer(Config::LayerType::Base)->Exists(location);
+  if (chosen)
+  {
+    const size_t index = static_cast<size_t>(g_Config.iAdapter);
+    if (index < gpu_list.size())
+      return index;
+    WARN_LOG_FMT(VIDEO, "Vulkan adapter index out of range, selecting first adapter.");
+    return 0;
+  }
+
+  const auto rank = [surface](VkPhysicalDevice gpu) {
+    if (!CanPresent(gpu, surface))
+      return 0;
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(gpu, &properties);
+    switch (properties.deviceType)
+    {
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+      return 3;
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+      return 2;
+    default:
+      return 1;
+    }
+  };
+  std::vector<int> ranks;
+  for (VkPhysicalDevice gpu : gpu_list)
+    ranks.push_back(rank(gpu));
+  return static_cast<size_t>(std::max_element(ranks.begin(), ranks.end()) - ranks.begin());
+}
+
 void VideoBackend::InitBackendInfo(const WindowSystemInfo& wsi)
 {
   VulkanContext::PopulateBackendInfo(&g_backend_info);
@@ -43,10 +103,7 @@ void VideoBackend::InitBackendInfo(const WindowSystemInfo& wsi)
 
         if (!gpu_list.empty())
         {
-          // Use the selected adapter, or the first to fill features.
-          size_t device_index = static_cast<size_t>(g_Config.iAdapter);
-          if (device_index >= gpu_list.size())
-            device_index = 0;
+          const size_t device_index = SelectAdapter(gpu_list, VK_NULL_HANDLE);
 
           VkPhysicalDevice gpu = gpu_list[device_index];
           VulkanContext::PhysicalDeviceInfo properties(gpu);
@@ -156,14 +213,7 @@ bool VideoBackend::Initialize(const WindowSystemInfo& wsi)
     }
   }
 
-  // Since we haven't called InitializeShared yet, iAdapter may be out of range,
-  // so we have to check it ourselves.
-  size_t selected_adapter_index = static_cast<size_t>(g_Config.iAdapter);
-  if (selected_adapter_index >= gpu_list.size())
-  {
-    WARN_LOG_FMT(VIDEO, "Vulkan adapter index out of range, selecting first adapter.");
-    selected_adapter_index = 0;
-  }
+  const size_t selected_adapter_index = SelectAdapter(gpu_list, surface);
 
   // Now we can create the Vulkan device. VulkanContext takes ownership of the instance and surface.
   g_vulkan_context =
