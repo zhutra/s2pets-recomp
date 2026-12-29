@@ -1,0 +1,525 @@
+// RecompCore: StaticRecomp CPU core.
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "Core/PowerPC/StaticRecomp/StaticRecompCore.h"
+
+#include "Core/PowerPC/StaticRecomp/HugeText.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#include "Common/Config/Config.h"
+#include "Common/DynamicLibrary.h"
+#include "Common/FileUtil.h"
+#include "Common/Logging/Log.h"
+#include "Core/Config/MainSettings.h"
+#include "Core/Config/StaticRecompSettings.h"
+#include "Core/Config/ConfigManager.h"
+#include "Core/PowerPC/PowerPC.h"
+#include "Core/PowerPC/StaticRecomp/StaticRecompLockstep.h"
+#include "Core/System.h"
+
+#ifdef _M_X86_64
+#include "Core/PowerPC/Jit64/Jit.h"
+#endif
+#ifdef _M_ARM_64
+#include "Core/PowerPC/JitArm64/Jit.h"
+#endif
+
+
+StaticRecompCore* g_static_recomp_core = nullptr;
+
+namespace
+{
+const bool s_fallback_stats = std::getenv("STATICRECOMP_FALLBACK_STATS") != nullptr;
+struct FallbackBlock
+{
+  u64 runs = 0;
+  u64 cycles = 0;
+};
+std::unordered_map<u32, FallbackBlock> s_fallback_blocks;
+std::unordered_map<u64, u64> s_fallback_instructions;
+u32 s_last_block = 0;
+int s_last_downcount = 0;
+
+void CountFallbackBlock(u32 address, bool yields, int downcount)
+{
+  if (s_last_block != 0 && s_last_downcount > downcount)
+    s_fallback_blocks[s_last_block].cycles += static_cast<u64>(s_last_downcount - downcount);
+  s_last_block = yields ? 0 : address;
+  s_last_downcount = downcount;
+  if (!yields)
+    ++s_fallback_blocks[address].runs;
+}
+}  // namespace
+
+void StaticRecompCountFallbackInstruction(u32 pc, u32 raw)
+{
+  if (s_fallback_stats)
+    ++s_fallback_instructions[static_cast<u64>(pc) << 32 | raw];
+}
+
+static void PrintFallbackStats(const CPUState& guest)
+{
+  if (!s_fallback_stats)
+    return;
+  u64 runs = 0, cycles = 0, count = 0;
+  std::vector<std::pair<u32, FallbackBlock>> blocks(s_fallback_blocks.begin(),
+                                                    s_fallback_blocks.end());
+  for (const auto& [pc, b] : blocks)
+  {
+    runs += b.runs;
+    cycles += b.cycles;
+  }
+  std::sort(blocks.begin(), blocks.end(),
+            [](const auto& a, const auto& b) { return a.second.cycles > b.second.cycles; });
+  std::fprintf(stderr, "[fallback] jit blocks=%zu runs=%llu cycles=%llu\n", blocks.size(),
+               (unsigned long long)runs, (unsigned long long)cycles);
+  for (size_t i = 0; i < std::min<size_t>(blocks.size(), 40); ++i)
+  {
+    const u32 pc = blocks[i].first;
+    const u32 offset = pc & 0x3FFFFFFFu;
+    std::fprintf(stderr, "[fallback] jit pc=%08x runs=%llu cycles=%llu code=", pc,
+                 (unsigned long long)blocks[i].second.runs,
+                 (unsigned long long)blocks[i].second.cycles);
+    for (u32 k = 0; k < 16 && offset + 16 <= guest.ram_size; ++k)
+      std::fprintf(stderr, "%02x%s", guest.ram[offset + k], (k & 3) == 3 ? " " : "");
+    std::fprintf(stderr, "\n");
+  }
+  std::vector<std::pair<u64, u64>> ops(s_fallback_instructions.begin(),
+                                       s_fallback_instructions.end());
+  for (const auto& op : ops)
+    count += op.second;
+  std::sort(ops.begin(), ops.end(),
+            [](const auto& a, const auto& b) { return a.second > b.second; });
+  std::fprintf(stderr, "[fallback] instructions sites=%zu count=%llu\n", ops.size(),
+               (unsigned long long)count);
+  for (size_t i = 0; i < std::min<size_t>(ops.size(), 60); ++i)
+    std::fprintf(stderr, "[fallback] op pc=%08x raw=%08x count=%llu\n",
+                 static_cast<u32>(ops[i].first >> 32), static_cast<u32>(ops[i].first),
+                 (unsigned long long)ops[i].second);
+}
+
+u32 StaticRecompShouldYieldAt(u32 address)
+{
+  if (!g_static_recomp_core)
+    return false;
+  const bool yields = g_static_recomp_core->ShouldYieldAt(address);
+  if (s_fallback_stats)
+    CountFallbackBlock(address, yields,
+                       Core::System::GetInstance().GetPPCState().downcount);
+  return yields;
+}
+
+namespace
+{
+bool RangesAreSorted(const StaticRecompRange* ranges, u32 count)
+{
+  if (!ranges || count == 0)
+    return false;
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (ranges[i].start >= ranges[i].end ||
+        (i != 0 && ranges[i - 1].end > ranges[i].start))
+      return false;
+  }
+  return true;
+}
+
+bool AddressIsCovered(const StaticRecompRange* ranges, u32 count, u32 address)
+{
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (address >= ranges[i].start && address < ranges[i].end)
+      return true;
+  }
+  return false;
+}
+
+bool ChunksTileCode(const StaticRecompModuleDesc& desc)
+{
+  if (!RangesAreSorted(desc.chunk_ranges, desc.num_chunk_ranges) || !desc.chunk_hashes)
+    return false;
+  u32 chunk = 0;
+  for (u32 code = 0; code < desc.num_code_ranges; ++code)
+  {
+    u32 cursor = desc.code_ranges[code].start;
+    while (chunk < desc.num_chunk_ranges && desc.chunk_ranges[chunk].start < desc.code_ranges[code].end)
+    {
+      if (desc.chunk_ranges[chunk].start != cursor ||
+          desc.chunk_ranges[chunk].end > desc.code_ranges[code].end)
+        return false;
+      cursor = desc.chunk_ranges[chunk++].end;
+    }
+    if (cursor != desc.code_ranges[code].end)
+      return false;
+  }
+  return chunk == desc.num_chunk_ranges;
+}
+
+bool RelModulesValid(const StaticRecompModuleDesc& desc)
+{
+  if (desc.num_rel_modules == 0)
+    return desc.rel_modules == nullptr;
+  if (!desc.rel_modules)
+    return false;
+  for (u32 i = 0; i < desc.num_rel_modules; ++i)
+  {
+    const StaticRecompRelModule& module = desc.rel_modules[i];
+    if (module.module_id == 0 || module.section_count == 0 ||
+        module.section_info_offset < 0x40 || module.file_size < 0x40 ||
+        !module.sections || module.num_sections == 0)
+      return false;
+    for (u32 j = 0; j < module.num_sections; ++j)
+    {
+      const StaticRecompRelSection& section = module.sections[j];
+      const u64 end = static_cast<u64>(section.linked_start) + section.size;
+      if (section.module_id != module.module_id || section.section_index >= module.section_count ||
+          section.size == 0 || end > 0x100000000ull ||
+          !AddressIsCovered(desc.code_ranges, desc.num_code_ranges, section.linked_start) ||
+          !AddressIsCovered(desc.code_ranges, desc.num_code_ranges, static_cast<u32>(end - 1)))
+        return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
+bool StaticRecompCore::IsModuleActive() const
+{
+  return m_module_active;
+}
+
+bool StaticRecompCore::IsHostCallAddress(u32 address) const
+{
+  if (!m_module_source.host_call_contains)
+    return false;
+  if (m_module_source.host_call_contains(address, m_module_source.host_call_user))
+    return true;
+  return address < m_guest.ram_size &&
+         m_module_source.host_call_contains(address | 0x80000000u,
+                                            m_module_source.host_call_user);
+}
+
+bool StaticRecompCore::ShouldYieldAt(u32 address)
+{
+  if (m_host_call_passthrough && m_host_call_passthrough_pc == address)
+  {
+    m_host_call_passthrough = false;
+    return false;
+  }
+  if (m_module_active && DispatchableAt(address))
+    return true;
+  return IsHostCallAddress(address);
+}
+
+StaticRecompCore::StaticRecompCore(Core::System& system, StaticRecompModuleSource module_source)
+    : JitBase(system), m_module_source(std::move(module_source))
+{
+}
+
+StaticRecompCore::~StaticRecompCore() = default;
+
+// STATICRECOMP_PC_PROFILE=<file>: samples the guest pc every 0.5 ms and
+// writes "count pc" lines at shutdown (most first), for finding hot code.
+namespace
+{
+std::thread s_pc_sampler;
+std::atomic<bool> s_pc_sampling{false};
+std::unordered_map<u32, u32> s_pc_samples;
+
+void StartPCSampler(const CPUState* guest)
+{
+  if (!std::getenv("STATICRECOMP_PC_PROFILE"))
+    return;
+  s_pc_sampling = true;
+  s_pc_sampler = std::thread([guest] {
+    while (s_pc_sampling)
+    {
+      const u32 pc = *reinterpret_cast<const volatile u32*>(&guest->pc);
+      ++s_pc_samples[pc];
+      std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+  });
+}
+
+void StopPCSampler()
+{
+  if (!s_pc_sampling)
+    return;
+  s_pc_sampling = false;
+  s_pc_sampler.join();
+  std::vector<std::pair<u32, u32>> v(s_pc_samples.begin(), s_pc_samples.end());
+  std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second > b.second; });
+  if (FILE* f = std::fopen(std::getenv("STATICRECOMP_PC_PROFILE"), "w"))
+  {
+    for (auto& [pc, n] : v)
+      std::fprintf(f, "%u %08x\n", n, pc);
+    std::fclose(f);
+  }
+}
+}  // namespace
+
+void StaticRecompCore::Init()
+{
+  g_static_recomp_core = this;
+  RefreshConfig();
+  m_collect_dispatch_samples = std::getenv("STATICRECOMP_DISPATCH_SAMPLES") != nullptr;
+  const char* fallback_override = std::getenv("STATICRECOMP_FALLBACK_RANGES");
+  std::istringstream fallback_ranges(fallback_override ? fallback_override :
+                                                         Config::Get(Config::MAIN_STATICRECOMP_FALLBACK_RANGES));
+  std::string fallback_range;
+  while (std::getline(fallback_ranges, fallback_range, ','))
+  {
+    StaticRecompRange range{};
+    if (std::sscanf(fallback_range.c_str(), "%x-%x", &range.start, &range.end) == 2 &&
+        range.start < range.end)
+      m_forced_fallback_ranges.push_back(range);
+  }
+  jo.enableBlocklink = false;
+  jo.fastmem = false;
+  jo.fastmem_arena = false;
+
+  m_block_cache.Init();
+
+  m_guest = CPUState{};
+  m_guest.external_read = HookExternalRead;
+  m_guest.external_write = HookExternalWrite;
+  m_guest.external_read32 = HookExternalRead32;
+  m_guest.external_write32 = HookExternalWrite32;
+  m_guest.external_pointer = HookExternalPointer;
+  m_guest.spr_read = HookSPRRead;
+  m_guest.spr_write = HookSPRWrite;
+  m_guest.cache_control = HookCacheControl;
+  m_guest.instruction_fallback = HookInstructionFallback;
+  m_guest.host_call = m_module_source.host_call ? HookHostCall : nullptr;
+  m_guest.external_user_data = this;
+
+  std::fprintf(stderr, "[staticrecomp] core init\n");
+
+  LoadModule();
+  m_idle_pc = Config::Get(Config::MAIN_STATICRECOMP_IDLE_PC);
+  StartPCSampler(&m_guest);
+  m_lockstep_verifier = std::make_unique<StaticRecompLockstep::StaticRecompLockstepVerifier>(*this);
+  m_lockstep_verifier->Init();
+
+#if defined(IPHONEOS)
+  // No JIT on iOS: what the module does not cover runs on the interpreter.
+#elif defined(_M_ARM_64)
+  m_fallback_jit = std::make_unique<JitArm64>(m_system);
+#elif defined(_M_X86_64)
+  m_fallback_jit = std::make_unique<Jit64>(m_system);
+#endif
+  if (std::getenv("STATICRECOMP_NO_JIT"))  // the iOS path (interpreter), for testing on a Mac
+    m_fallback_jit.reset();
+  if (m_fallback_jit)
+  {
+    m_fallback_jit->SetStaticRecompFallback(true);
+    m_fallback_jit->Init();
+    m_fallback_jit->SetStaticRecompFallback(true);
+  }
+}
+
+void StaticRecompCore::Shutdown()
+{
+  g_static_recomp_core = nullptr;
+  StopPCSampler();
+  std::fprintf(stderr,
+               "[staticrecomp] shutdown: native=%llu fallback=%llu native_exc=%llu hook_fb=%llu "
+               "smc_failed=%u verifications=%llu reverify_events=%llu bursts=%llu cycles=%llu\n",
+               (unsigned long long)m_native_dispatches, (unsigned long long)m_fallback_steps,
+               (unsigned long long)m_native_exceptions,
+               (unsigned long long)m_hook_fallback_instructions, m_failed_chunks,
+               (unsigned long long)m_verifications, (unsigned long long)m_reverify_events,
+               (unsigned long long)m_bursts, (unsigned long long)m_charged_cycles);
+  PrintFallbackStats(m_guest);
+  std::vector<std::pair<u32, u64>> dispatch_samples(m_dispatch_samples.begin(),
+                                                    m_dispatch_samples.end());
+  std::sort(dispatch_samples.begin(), dispatch_samples.end(),
+            [](const auto& left, const auto& right) { return left.second > right.second; });
+  for (std::size_t i = 0; i < std::min<std::size_t>(dispatch_samples.size(), 16); ++i)
+  {
+    std::fprintf(stderr, "[staticrecomp] dispatch-site pc=%08x samples=%llu\n",
+                 dispatch_samples[i].first,
+                 static_cast<unsigned long long>(dispatch_samples[i].second));
+  }
+  NOTICE_LOG_FMT(POWERPC,
+                 "StaticRecomp: shutdown. native_dispatches={} fallback_steps={} "
+                 "native_exceptions={} hook_fallback_instructions={} smc_failed_chunks={} "
+                 "verifications={} reverify_events={}",
+                 m_native_dispatches, m_fallback_steps, m_native_exceptions,
+                 m_hook_fallback_instructions, m_failed_chunks, m_verifications,
+                 m_reverify_events);
+  m_lockstep_verifier.reset();
+  m_block_cache.Shutdown();
+  m_module = nullptr;
+  if (m_library.IsOpen())
+    m_library.Close();
+
+  if (m_fallback_jit)
+  {
+    m_fallback_jit->Shutdown();
+    m_fallback_jit.reset();
+  }
+}
+
+void StaticRecompCore::LoadModule()
+{
+  if (m_module_source.kind == StaticRecompModuleSource::Kind::None)
+  {
+    NOTICE_LOG_FMT(POWERPC, "StaticRecomp: no explicit module source; interpreter-only.");
+    return;
+  }
+
+  const std::string game_id = SConfig::GetInstance().GetGameID();
+  std::string path = m_module_source.path;
+  const StaticRecompModuleDesc* desc = nullptr;
+  if (m_module_source.kind == StaticRecompModuleSource::Kind::AttachedDescriptor)
+  {
+    desc = m_module_source.descriptor;
+  }
+  else
+  {
+    if (path.empty() || !File::Exists(path) || !m_library.Open(path.c_str()))
+    {
+      ERROR_LOG_FMT(POWERPC, "StaticRecomp: failed to open explicit module '{}'.", path);
+      return;
+    }
+    const auto get_module = reinterpret_cast<StaticRecompGetModuleFn>(
+        m_library.GetSymbolAddress(STATICRECOMP_GET_MODULE_SYMBOL));
+    desc = get_module ? get_module() : nullptr;
+  }
+
+  const auto reject = [&](const std::string& why) {
+    ERROR_LOG_FMT(POWERPC, "StaticRecomp: rejecting module '{}': {}. Interpreter-only.", path, why);
+    std::fprintf(stderr, "[staticrecomp] rejecting module '%s': %s. Interpreter-only.\n", path.c_str(),
+                 why.c_str());
+    m_module = nullptr;
+    if (m_library.IsOpen())
+      m_library.Close();
+  };
+
+  if (!desc)
+    return reject("missing or null " STATICRECOMP_GET_MODULE_SYMBOL);
+  if (desc->abi_version != STATICRECOMP_ABI_VERSION)
+    return reject(fmt::format("abi_version {} != {}", desc->abi_version, STATICRECOMP_ABI_VERSION));
+  if (desc->cpu_abi_version != GXRUNTIME_CPU_ABI_VERSION)
+    return reject(fmt::format("cpu_abi_version {} != {}", desc->cpu_abi_version,
+                              GXRUNTIME_CPU_ABI_VERSION));
+  if (desc->cpu_state_size != sizeof(CPUState))
+    return reject(fmt::format("cpu_state_size {} != sizeof(CPUState) {}", desc->cpu_state_size,
+                              sizeof(CPUState)));
+  if (!desc->dispatch || !desc->code_ranges || desc->num_code_ranges == 0)
+    return reject("no dispatch entry or empty code ranges");
+  if (!std::memchr(desc->game_id, '\0', sizeof(desc->game_id)) || desc->game_id[0] == '\0')
+    return reject("invalid game_id");
+  if (!RangesAreSorted(desc->code_ranges, desc->num_code_ranges))
+    return reject("malformed or overlapping code ranges");
+  if (desc->num_smc_ranges != 0 && !RangesAreSorted(desc->smc_ranges, desc->num_smc_ranges))
+    return reject("malformed or overlapping SMC ranges");
+  if (!desc->chunk_ranges || desc->num_chunk_ranges == 0 || !desc->chunk_hashes)
+    return reject("no chunk ranges/hashes (required for the SMC guard)");
+  if (!ChunksTileCode(*desc))
+    return reject("chunk ranges do not exactly tile code ranges");
+  if (!RelModulesValid(*desc))
+    return reject("malformed REL module metadata");
+  if (!AddressIsCovered(desc->code_ranges, desc->num_code_ranges, desc->entry_point))
+    return reject("entry point is not covered by the module");
+  if (!game_id.empty() && game_id != desc->game_id)
+    return reject(fmt::format("module game_id '{}' != running game '{}'", desc->game_id, game_id));
+
+  m_module = desc;
+  m_module_active = (desc != nullptr);
+  m_has_rel_modules = desc->num_rel_modules != 0;
+  m_chunk_state.assign(desc->num_chunk_ranges, CHUNK_UNVERIFIED);
+  m_chunk_slot.clear();  // rebuilt for this module in Run()
+  m_native_ok.clear();
+  m_guest.native_ok = nullptr;
+  m_chunk_host_call_state.assign(desc->num_chunk_ranges, 0);
+  m_effective_chunk_hashes.assign(desc->chunk_hashes,
+                                  desc->chunk_hashes + desc->num_chunk_ranges);
+  m_chunk_rel_sections.assign(desc->num_chunk_ranges, -1);
+  for (u32 chunk_index = 0; chunk_index < desc->num_chunk_ranges; ++chunk_index)
+  {
+    const StaticRecompRange& chunk = desc->chunk_ranges[chunk_index];
+    u32 flat_section = 0;
+    for (u32 module_index = 0; module_index < desc->num_rel_modules; ++module_index)
+    {
+      const StaticRecompRelModule& module = desc->rel_modules[module_index];
+      for (u32 section_index = 0; section_index < module.num_sections; ++section_index, ++flat_section)
+      {
+        const StaticRecompRelSection& section = module.sections[section_index];
+        const u64 section_end = static_cast<u64>(section.linked_start) + section.size;
+        if (chunk.start >= section.linked_start && chunk.end <= section_end)
+          m_chunk_rel_sections[chunk_index] = static_cast<int>(flat_section);
+      }
+    }
+  }
+  m_active_rel_sections.clear();
+  m_rel_mapping_generation = 0;
+  m_failed_chunks = 0;
+  m_lookup_ram_size = 0;
+  m_lookup_exram_size = 0;
+  m_chunk_lookup_table.clear();
+
+  if (m_module_source.host_call_range_contains)
+  {
+    for (u32 i = 0; i < desc->num_chunk_ranges; ++i)
+      ChunkContainsHostCall(i);
+  }
+
+#if defined(__linux__) && defined(__x86_64__)
+  StaticRecompHugeText::Remap(reinterpret_cast<const void*>(desc->dispatch));
+#endif
+
+  std::fprintf(stderr, "[staticrecomp] module loaded: %s entry=0x%08X\n", path.c_str(),
+               desc->entry_point);
+  NOTICE_LOG_FMT(POWERPC,
+                 "StaticRecomp: loaded module '{}' (game_id={} entry=0x{:08X} "
+                 "code_ranges={} smc_ranges={})",
+                 path, desc->game_id, desc->entry_point, desc->num_code_ranges,
+                 desc->num_smc_ranges);
+}
+
+void StaticRecompCore::ClearCache()
+{
+  ++m_guest.vtlb_epoch;  // the page table may have changed (state load)
+  if (m_fallback_jit)
+    m_fallback_jit->ClearCache();
+
+  if (!m_module)
+    return;
+  std::fill(m_chunk_state.begin(), m_chunk_state.end(), u8{CHUNK_UNVERIFIED});
+  ResetNativeOk();
+  m_failed_chunks = 0;
+  ++m_reverify_events;
+}
+
+void StaticRecompHostCallsChanged()
+{
+  if (g_static_recomp_core)
+    g_static_recomp_core->HostCallsChanged();
+}
+
+void StaticRecompPerfCounters(u64* native, u64* fallback)
+{
+  *native = g_static_recomp_core ? g_static_recomp_core->NativeDispatches() : 0;
+  *fallback = g_static_recomp_core ? g_static_recomp_core->FallbackSteps() : 0;
+}
+
+// For the iOS perf log (read from another thread: a snapshot, may be torn).
+void StaticRecompGuestRegs(u32* pc, u32* lr, u32* sp)
+{
+  const CPUState* guest = g_static_recomp_core ? &g_static_recomp_core->Guest() : nullptr;
+  *pc = guest ? guest->pc : 0;
+  *lr = guest ? guest->lr : 0;
+  *sp = guest ? guest->gpr[1] : 0;
+}

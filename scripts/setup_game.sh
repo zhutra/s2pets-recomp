@@ -22,7 +22,6 @@ if [ "${1:-}" = --compile ]; then
   shift
   o=$OBJECTS/$2.o
   if [ ! -f "$o" ]; then
-    # shellcheck disable=SC2086
     LD_LIBRARY_PATH=$TOOLS/lib "$TOOLS/bin/clang" $CFLAGS -c "$1" -o "$o.part" && mv -- "$o.part" "$o" || exit 255
   fi
   echo "[$(find "$OBJECTS" -name '*.o' | wc -l)/$3] $(basename "$1")"
@@ -49,7 +48,6 @@ if [ "${1:-}" = --build ]; then
   n=0; for f in "${sources[@]}"; do printf '%s %d %d\n' "$f" $((++n)) ${#sources[@]}; done |
     nice -n 10 xargs -L 1 -P "$jobs" bash "$ROOT/scripts/setup_game.sh" --compile || exit 1
   for i in $(seq ${#sources[@]}); do echo "$i.o"; done > objects.txt
-  # shellcheck disable=SC2086
   LD_LIBRARY_PATH=$TOOLS/lib nice -n 10 "$TOOLS/bin/clang" $common -O3 -fPIC -shared -fuse-ld=lld -Wl,--thinlto-cache-dir=parts \
     -Wl,-soname,gG4OE69_recomp.so -Xlinker --version-script=engine/module-template/module.exports \
     -o gG4OE69_recomp.so @objects.txt -lm

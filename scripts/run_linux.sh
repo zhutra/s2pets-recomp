@@ -1,12 +1,16 @@
 #!/bin/bash
-# Play The Sims 2: Pets on Linux.
-#   scripts/run_linux.sh                the statically recompiled game; F1 opens the settings menu
-#                                       The first start asks for your disc image and builds it.
-#   scripts/run_linux.sh --4:3          switch to the original 4:3 picture (also in the menu)
-#   scripts/run_linux.sh --widescreen   switch back to 16:9, the default
-# Any other option is passed on to moderngekko-run.
-# Saves and settings: play/ in this clone (S2PETS_USER_DIR overrides). Window size/fullscreen: play/config.ini
 set -eu
+usage() {
+  cat <<'HELP'
+Play TS2 Pets on Linux.
+  scripts/run_linux.sh                the statically recompiled game; F1 opens the settings menu
+                                      The first start asks for your disc image and builds it.
+  scripts/run_linux.sh --4:3          switch to the original 4:3 picture (also in the menu)
+  scripts/run_linux.sh --widescreen   switch back to 16:9, the default
+Any other option is passed on to moderngekko-run.
+Saves and settings: play/ in this clone (S2PETS_USER_DIR overrides). Window size/fullscreen: play/config.ini
+HELP
+}
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 RUN=$ROOT/lib/ModernGekko/build/moderngekko-run
 MODULE=${S2PETS_MODULE:-$ROOT/build/play/gG4OE69_recomp.so}
@@ -17,7 +21,7 @@ for a in "$@"; do
   case $a in
     --widescreen) wide=1 ;;
     --4:3) wide=0 ;;
-    -h|--help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) args+=("$a") ;;
   esac
 done
@@ -25,7 +29,6 @@ done
 
 mkdir -p "$USER_DIR/GameSettings"
 [ -f "$USER_DIR/config.ini" ] || cat > "$USER_DIR/config.ini" <<'INI'
-# ModernGekko frontend settings
 [Video]
 resolution=1920x1080
 backend=Vulkan
