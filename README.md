@@ -3,7 +3,7 @@
 <h1 align="center">TS2 Pets Recomp</h1>
 </p>
 
-Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C+, so it runs directly on your computer.
+Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C++, so it runs directly on your computer.
 
 > [!IMPORTANT]
 > **This project does not include any game assets.** You need a disc image of your own, legally acquired copy of the game.
@@ -11,10 +11,8 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 ## What you need
 
 - ≈ 3 GB of free disk space
-- Your own game disc image, in `.iso` or `.gcm` format
+- Your own game disc image, in `.rvz`, `.iso` or `.gcm` format
 - A 64-bit Intel or AMD processor and a graphics card with Vulkan
-
-> A disc image in another format (e.g. `.rvz`, `.gcz`, `.wia` or `.ciso`) must be converted to `.iso` first: open it in [Dolphin](https://dolphin-emu.org/), right-click the game in its list, choose **Convert File**, set format to **ISO** and click **Convert**.
 
 ## Features
 
@@ -35,7 +33,7 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 
 ## How to play
 
-[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/)
+[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/s2pets-recomp)
 
 Get the **Windows** or **Linux** download from the [**Releases** page](https://github.com/zhutra/s2pets-recomp/releases/latest).
 
