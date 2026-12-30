@@ -4,6 +4,7 @@
 #include "VideoCommon/Fifo.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 
@@ -14,6 +15,7 @@
 #include "Common/FPURoundMode.h"
 #include "Common/MemoryUtil.h"
 #include "Common/MsgHandler.h"
+#include "Common/Thread.h"
 
 #include "Core/Config/MainSettings.h"
 #include "Core/Config/ConfigManager.h"
@@ -313,6 +315,7 @@ void FifoManager::RunGpuLoop()
           auto& command_processor = m_system.GetCommandProcessor();
           auto& fifo = command_processor.GetFifo();
           command_processor.SetCPStatusFromGPU();
+          bool worked = false;
 
           // check if we are able to run this buffer
           while (!command_processor.IsInterruptWaiting() &&
@@ -323,6 +326,7 @@ void FifoManager::RunGpuLoop()
             if (m_config_sync_gpu && m_sync_ticks.load() < m_config_sync_gpu_min_distance)
               break;
 
+            worked = true;
             u32 cyclesExecuted = 0;
             u32 readPtr = fifo.CPReadPointer.load(std::memory_order_relaxed);
             ReadDataFromFifo(readPtr);
@@ -384,11 +388,16 @@ void FifoManager::RunGpuLoop()
           // Make sure VertexManager finishes drawing any primitives it has stored in it's buffer.
           g_vertex_manager->Flush();
           g_framebuffer_manager->RefreshPeekCache();
-          // Sleep as soon as the FIFO is empty instead of spinning until the next 1 kHz
-          // GpuMaySleep: keeps the second core and the SoC cooler (+3-4 fps on a hot iPad Air 4).
-          // MODERNGEKKO_GPU_SPIN=1 restores Dolphin's spinning.
           static const bool sleep_when_idle = std::getenv("MODERNGEKKO_GPU_SPIN") == nullptr;
-          if (sleep_when_idle)
+          static constexpr auto IDLE_WAIT = std::chrono::microseconds(100);
+          static thread_local auto last_work = std::chrono::steady_clock::now();
+          const auto now = std::chrono::steady_clock::now();
+          if (worked)
+            last_work = now;
+          const bool idle = now - last_work >= IDLE_WAIT;
+          if (!worked && !idle)
+            Common::YieldCPU();
+          if (sleep_when_idle && idle)
             m_gpu_mainloop.AllowSleep();
         }
       },

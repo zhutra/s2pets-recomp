@@ -68,14 +68,14 @@
       "defaults": { "antialiasing": "1" }
     },
     {
-      "id": "fps_60",
-      "label": "60 FPS",
-      "help": "On: the game's normal speed. Off: no limit, so the whole game runs faster.",
+      "id": "frame_rate",
+      "label": "Frame Rate",
+      "help": "60 FPS is the smoothest. 30 FPS is easier on slower computers. The game's speed stays the same.",
       "choices": [
-        { "label": "On", "set": { "fps_60": "1" } },
-        { "label": "Off", "set": { "fps_60": "0" } }
+        { "label": "60 FPS", "set": { "frame_rate": "60" } },
+        { "label": "30 FPS", "set": { "frame_rate": "30" } }
       ],
-      "defaults": { "fps_60": "1" }
+      "defaults": { "frame_rate": "60" }
     },
     {
       "id": "intro_movies",

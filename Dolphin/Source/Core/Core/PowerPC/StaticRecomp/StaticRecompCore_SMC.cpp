@@ -197,6 +197,7 @@ void StaticRecompCore::InitLookupTable(u32 ram_size, u32 exram_size)
       {
         m_chunk_lookup_table[idx] = static_cast<int>(i);
       }
+      m_code_end = std::max(m_code_end, chunk.end);
     }
   }
 }

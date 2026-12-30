@@ -561,9 +561,42 @@ void StaticRecompCore::HookInstructionFallback(CPUState* cpu, u32 raw, u32 cia)
       const u32 rb = (raw >> 11) & 31u;
       const u32 ea = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
       if (xo == 982u)
+      {
         ppc.iCache.Invalidate(system.GetMemory(), system.GetJitInterface(), ea);
+      }
       else
-        system.GetJitInterface().InvalidateICacheLine(ea);
+      {
+        u32 lines = 1;
+        auto& memory = system.GetMemory();
+        if (xo != 470u && ra == 0 && cpu->ctr > 1 && ppc.downcount > 14 && (cia >> 24) == 0x80u &&
+            (cia & 0x01ffffffu) + 12u < memory.GetRamSizeReal())
+        {
+          u32 next[2];
+          std::memcpy(next, memory.GetRAM() + (cia & 0x01ffffffu) + 4u, sizeof(next));
+          if (Common::swap32(next[0]) == (0x38000020u | rb << 21 | rb << 16) &&
+              Common::swap32(next[1]) == 0x4200fff8u)
+          {
+            lines = std::min({cpu->ctr, static_cast<u32>(ppc.downcount) / 7u, 256u});
+          }
+        }
+        const auto* const blocks =
+            core->m_fallback_jit ? core->m_fallback_jit->GetBlockCache()->GetBlockBitSet() : nullptr;
+        for (u32 i = 0; i < lines; ++i)
+        {
+          const u32 line = (ea & ~31u) + i * 32u;
+          const u32 physical = line & 0x3fffffffu;
+          const bool data = !core->m_has_rel_modules && (line >> 28) == 8u &&
+                            physical < memory.GetRamSizeReal() &&
+                            (line >= core->m_code_end || (core->ChunkIndexOf(line) < 0 &&
+                                                          core->ChunkIndexOf(line + 28u) < 0)) &&
+                            !(blocks && (blocks[physical / 1024u] >> (physical / 32u % 32u) & 1u));
+          if (!data)
+            system.GetJitInterface().InvalidateICacheLine(line);
+        }
+        cpu->gpr[rb] += (lines - 1u) * 32u;
+        cpu->ctr -= lines - 1u;
+        ppc.downcount -= static_cast<int>((lines - 1u) * 7u);
+      }
       // These bypass SingleStepInner, so charge Dolphin's PPCTables cost
       // here (icbi 4, dcbf/dcbst/dcbi 5); their emitted block cost is zero.
       ppc.downcount -= (xo == 982u) ? 4 : 5;

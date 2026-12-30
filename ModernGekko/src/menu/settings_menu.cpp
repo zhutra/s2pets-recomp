@@ -129,11 +129,12 @@ const std::vector<Row>& Rows()
        {{1, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}},
        [](const Settings& s) { return s.antialiasing; },
        [](Settings& s, int v) { s.antialiasing = v; }},
-      {"60 FPS",
-       "On: the game's normal speed. Off: no limit, so the whole game runs faster.",
-       {{1, "On"}, {0, "Off"}},
-       [](const Settings& s) { return int(s.cap); },
-       [](Settings& s, int v) { s.cap = v != 0; }},
+      {"Frame rate",
+       "60 FPS is the smoothest. 30 FPS is easier on slower computers. The game's speed stays the "
+       "same.",
+       {{60, "60 FPS"}, {30, "30 FPS"}},
+       [](const Settings& s) { return s.frame_rate; },
+       [](Settings& s, int v) { s.frame_rate = v; }},
       {"Intro movies",
        "Play the movies when the game starts.",
        {{1, "On"}, {0, "Off"}},
@@ -151,7 +152,7 @@ const std::vector<Row>& Rows()
 }
 
 constexpr std::array KEYS = {"display_mode", "resolution",   "aspect_16_9",  "antialiasing",
-                             "fps_60",       "intro_movies", "button_images"};
+                             "frame_rate",   "intro_movies", "button_images"};
 
 int ControlsRow()
 {
@@ -371,14 +372,20 @@ bool OnMouse(float x, float y, bool pressed)
   return true;
 }
 
+constexpr float WIDE_FLAT_SCALE = 0.7325f;
+
 void Apply(const Settings& s)
 {
   Config::SetCurrent(Config::GFX_EFB_SCALE, s.resolution);
   Config::SetCurrent(Config::GFX_ASPECT_RATIO,
-                     s.wide ? AspectMode::ForceWide : AspectMode::ForceStandard);
+                     s.wide ? AspectMode::CustomStretch : AspectMode::ForceStandard);
+  Config::SetCurrent(Config::GFX_CUSTOM_ASPECT_RATIO_WIDTH, 16);
+  Config::SetCurrent(Config::GFX_CUSTOM_ASPECT_RATIO_HEIGHT, 9);
+  Config::SetCurrent(Config::GFX_CROP_CUSTOM, s.wide);
+  Config::SetCurrent(Config::GFX_CROP_CUSTOM_RIGHT, 1);
   static const bool unlimited = std::getenv("MODERNGEKKO_UNLIMITED") != nullptr;
-  Config::SetCurrent(Config::MAIN_EMULATION_SPEED, s.cap && !unlimited ? 1.0f : 0.0f);
-  GameHooks::flat_scale = s.wide ? 0.75f : 1.0f;
+  Config::SetCurrent(Config::MAIN_EMULATION_SPEED, unlimited ? 0.0f : 1.0f);
+  GameHooks::flat_scale = s.wide ? WIDE_FLAT_SCALE : 1.0f;
 }
 
 void ApplyCamera(bool wide)
@@ -395,6 +402,25 @@ void ApplyCamera(bool wide)
     return;
   value = Common::swap32(wanted);
   std::memcpy(ram, &value, 4);
+}
+
+void ApplyFrameRate(int frame_rate)
+{
+  constexpr u32 SHOWN_AT = 0x0052AA54, WAIT_UNTIL = 0x00563FF0;
+  const auto& memory = Core::System::GetInstance().GetMemory();
+  const u8* const shown_at = memory.GetPointerForRange(SHOWN_AT, 4);
+  u8* const wait_until = memory.GetPointerForRange(WAIT_UNTIL, 4);
+  if (frame_rate != 30 || !shown_at || !wait_until ||
+      std::memcmp(shown_at, wait_until, 4) != 0)
+  {
+    return;
+  }
+  u32 refresh;
+  std::memcpy(&refresh, shown_at, 4);
+  if (refresh == 0)
+    return;
+  refresh = Common::swap32(Common::swap32(refresh) + 1);
+  std::memcpy(wait_until, &refresh, 4);
 }
 
 struct Buttons
@@ -631,6 +657,7 @@ void OnPad(GCPadStatus* status)
   if (!GameHooks::menu_open && Config::Get(Config::GFX_MSAA) != u32(settings.antialiasing))
     Config::SetCurrent(Config::GFX_MSAA, u32(settings.antialiasing));
   ApplyCamera(settings.wide);
+  ApplyFrameRate(settings.frame_rate);
 
   if (now - polled_at >= std::chrono::milliseconds(8))
   {
@@ -858,7 +885,7 @@ const Settings& Start(const std::string& path, const std::string& frontend_confi
   s_intro_at_start = s_now.intro;
   s_apply = true;
   s_row = 0;
-  GameHooks::flat_scale = s_now.wide ? 0.75f : 1.0f;
+  GameHooks::flat_scale = s_now.wide ? WIDE_FLAT_SCALE : 1.0f;
   GameHooks::menu_open = false;
   GameHooks::quit_requested = false;
   GameHooks::menu_key = &OnKeyboard;

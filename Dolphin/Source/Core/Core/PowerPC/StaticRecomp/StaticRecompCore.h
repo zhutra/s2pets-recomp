@@ -236,6 +236,7 @@ private:
 
   bool m_collect_dispatch_samples = false;
   bool m_has_rel_modules = false;
+  u32 m_code_end = 0x80000000u;
   u32 m_idle_pc = 0;
 };
 

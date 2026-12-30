@@ -527,13 +527,18 @@ bool VertexManagerBase::ShouldNarrow(BitSet32 used_textures)
   };
 
   const bool at_left = left < -0.98f, at_right = right > 0.98f;
-  if (at_left != at_right && count <= 6 && high - low > 0.9f && (low < -0.98f || high > 0.98f) &&
+  const bool tall = high - low > 0.9f || (high - low > 0.5f && right - left > 0.9f);
+  if (at_left != at_right && count <= 6 && tall && (low < -0.98f || high > 0.98f) &&
       left > -edge && right < edge)
   {
     continue_side(at_left ? left : right, at_left ? -edge : edge);
   }
   if (!at_left || !at_right)
     return true;
+  if (!bpmem.blendmode.color_update && high - low < 1.9f)
+    return true;
+  if (left < -1.1f && right > 1.1f && low < -1.1f && high > 1.1f && std::min(-left, right) < edge)
+    return false;
 
   bool picture = false;
   for (const u32 i : used_textures)

@@ -9,7 +9,7 @@ struct Settings
   int display = 1;
   int resolution = 3;
   bool wide = true;
-  bool cap = true;
+  int frame_rate = 60;
   bool intro = true;
   int antialiasing = 1;
   int button_images = 0;
