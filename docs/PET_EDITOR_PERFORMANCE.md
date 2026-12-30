@@ -5,10 +5,10 @@ breed.
 
 ## Why
 
-The limit is the processor, not the graphics card. Lowering the resolution to 1x changed nothing.
-
 Most of the time goes into the game's own code, largely preparing the pet's model again for every
 frame. Slower breeds likely have more to prepare, such as longer fur.
+
+The limit is the processor, not the graphics card.
 
 The previous version, 1.2, lost more time in two other places:
 
