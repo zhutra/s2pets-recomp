@@ -1,9 +1,9 @@
 <p align="center">
 <img width="80" src="./icon/pets.png" />
-<h1 align="center">TS2 Pets: Recompiled</h1>
+<h1 align="center">TS2 Pets Recomp</h1>
 </p>
 
-Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C, so it runs directly on your computer.
+Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. This unofficial port statically recompiles the game's original code into C+, so it runs directly on your computer.
 
 > [!IMPORTANT]
 > **This project does not include any game assets.** You need a disc image of your own, legally acquired copy of the game.
@@ -18,12 +18,12 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 
 ## Features
 
-&nbsp;&nbsp;&nbsp;📦 **Easy setup**  
-&nbsp;&nbsp;&nbsp;🖥️ **16:9**, or the original 4:3  
-&nbsp;&nbsp;&nbsp;⏩ **60 FPS**, the game's normal speed  
-&nbsp;&nbsp;&nbsp;🖱️ **Controller, mouse and keyboard** support  
-&nbsp;&nbsp;&nbsp;🎮 **Optimized for handhelds** in Gaming mode  
-&nbsp;&nbsp;&nbsp;⚙️ **Settings menu** (press `F1`, or `View` + `Menu`)
+- 📦 **Easy setup**  
+- 🖥️ **16:9**, or the original 4:3  
+- ⏩ **60 FPS**, the game's normal speed  
+- 🖱️ **Controller, mouse and keyboard** support  
+- 🎮 **Optimized for handhelds** in Gaming mode  
+- ⚙️ **Settings menu** (press `F1`, or `View` + `Menu`)
 
 ## Settings
 
@@ -71,7 +71,7 @@ Other controllers use the buttons in the same positions.
 
 Saves and settings are in the `play` folder, next to the program. The memory card is in `play/GC`.
 
-With [RecompLauncher](https://recomplauncher.com/), it's in `recompdata` inside the game's folder, and updates keep it.
+With [RecompLauncher](https://recomplauncher.com/game/s2pets-recomp), it's in `recompdata` inside the game's folder, and updates keep it.
 
 To update, unpack the new version into a **new** folder and copy your old `play` folder into it. Check that your save is there before you delete the old folder.
 
