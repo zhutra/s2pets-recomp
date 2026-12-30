@@ -29,6 +29,7 @@ Play 💿 `G4OE69` (GameCube, USA) natively on Windows, Linux and handheld PCs. 
 - **Resolution**: original, 720p, 1080p, 1440p, 4K
 - **Display mode**: windowed, borderless, fullscreen
 - **Antialiasing**: off, 2x, 4x, 8x
+- **Frame rate**: 30 or 60 FPS
 - **Intro movies**: on or off
 
 ## How to play
@@ -51,7 +52,7 @@ iPhone, iPad and **macOS** are not part of this fork. You can find them at the [
 | Original | Xbox controller | Keyboard and mouse |
 |---|---|---|
 | **`Settings`** | **`View` + `Menu`** | **`F1`** |
-| `Move` | `Left stick` | `W` `A` `S` `D`, arrow keys, mouse (cursor) |
+| `Move` | `Left stick` | `W` `A` `S` `D`, mouse (cursor) |
 | `Camera` | `Right stick` | `I` `J` `K` `L`, or hold the middle mouse button and move |
 | `A` | `A` | `X`, `Space`, left click |
 | `B` | `B` | `Z`, `Backspace`, right click |
@@ -59,7 +60,7 @@ iPhone, iPad and **macOS** are not part of this fork. You can find them at the [
 | `Y` | `Y` | `V` |
 | `Z` | `RB` | `R` |
 | `L` / `R` | `LT` / `RT` | `Q` / `E` |
-| `D-pad` | `D-pad` | `T` `F` `G` `H`, mouse wheel for up and down |
+| `D-pad` | `D-pad` | Arrow keys, `T` `F` `G` `H`, mouse wheel for up and down |
 | `Start` | `Menu` | `Enter`, `Esc` |
 | `Full screen` | | `Alt` + `Enter` |
 
