@@ -316,7 +316,7 @@ void Builder::Compile(const Places& places, const fs::path& code, const fs::path
 {
   const fs::path engine = places.program / "engine";
   const std::wstring clang = (places.program / "tools/bin/clang.exe").wstring();
-  if (Run({(places.program / "moderngekko-port.exe").wstring(), L"module-tables", code.wstring(),
+  if (Run({(places.program / "moderngekko-run.exe").wstring(), L"--prepare", L"module-tables", code.wstring(),
            (objects / "module_tables.inc").wstring()}, true) != 0)
   {
     throw Failure{"Building the game failed. The details are in the log."};
@@ -418,11 +418,10 @@ void Builder::Build(const Places& places, const fs::path& disc)
 {
   const Failure stopped{"Stopped."};
   Step(1, "Checking the disc");
-  const fs::path recompiler = places.program / "dolrecomp.exe",
-                 port = places.program / "moderngekko-port.exe",
+  const fs::path runner = places.program / "moderngekko-run.exe",
                  patches = places.program / "system/GameSettings/G4OE69.ini";
   for (const fs::path& part :
-       {recompiler, port, patches, places.program / "game.profdata", places.program / "tools/bin/clang.exe"})
+       {runner, patches, places.program / "game.profdata", places.program / "tools/bin/clang.exe"})
   {
     if (!fs::is_regular_file(part))
       throw Failure{"A part of this program is missing: " + Utf8(part)};
@@ -469,7 +468,7 @@ void Builder::Build(const Places& places, const fs::path& disc)
         }
         Say("::progress " + std::to_string(std::min<std::uintmax_t>(100, (size >> 20) * 100 / 1010)));
       });
-      code = Run({recompiler.wstring(), L"extract", disc.wstring(), part.wstring()}, true);
+      code = Run({runner.wstring(), L"--prepare", L"extract", disc.wstring(), part.wstring()}, true);
     }
     const bool good = code == 0 && !m_stop && HashFolder(part, m_stop) == FILES_SHA256;
     if (m_stop)
@@ -485,7 +484,7 @@ void Builder::Build(const Places& places, const fs::path& disc)
   Step(3, "Translating the game into C code");
   const fs::path code = places.work / "code", objects = places.work / "objects",
                  patched = places.work / "patched-main.dol";
-  const std::string made_by = HashFile(recompiler) + HashFile(port) + HashFile(patches);
+  const std::string made_by = HashFile(runner) + HashFile(patches);
   std::string before;
   std::ifstream(code / "finished") >> before;
   if (before != made_by)
@@ -493,13 +492,13 @@ void Builder::Build(const Places& places, const fs::path& disc)
     fs::remove_all(code);
     fs::remove_all(objects);
     fs::create_directories(code);
-    if (Run({port.wstring(), L"patch-dol", places.game.wstring(), patched.wstring(), patches.wstring()},
-            true) != 0)
+    if (Run({runner.wstring(), L"--prepare", L"patch-dol", dol.wstring(), patched.wstring(),
+             patches.wstring()}, true) != 0)
     {
       throw Failure{"Preparing the game's program failed."};
     }
-    if (Run({recompiler.wstring(), L"-j" + std::to_wstring(Processors()), L"--backend=c", L"--cpu",
-             L"gekko", L"--gamecube", patched.wstring(), code.wstring()}, false) != 0 ||
+    if (Run({runner.wstring(), L"--prepare", L"translate", patched.wstring(), code.wstring(),
+             std::to_wstring(Processors())}, false) != 0 ||
         !fs::exists(code / "generated/generated.h"))
     {
       throw Failure{"Translating the game failed."};

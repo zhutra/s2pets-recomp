@@ -7,7 +7,7 @@ E=$ROOT/lib/ModernGekko/vendor/dolphin
 P=$OUT/program
 mkdir -p "$P"/{engine,buttons,licenses,tools/bin}
 cp -- "$BUILD/The Sims 2 Pets.exe" "$OUT/"
-cp -- "$BUILD/moderngekko-run.exe" "$BUILD/moderngekko-port.exe" "$BUILD/dolrecomp.exe" "$P/"
+cp -- "$BUILD/moderngekko-run.exe" "$P/"
 cp -r -- "$BUILD/system" "$P/"
 cp -- "$ROOT/scripts/linux/game.profdata" "$P/"
 cp -- "$ROOT"/gamepad/buttons/button_xbx_{LT,RT,RB,LB}.png "$P/buttons/"

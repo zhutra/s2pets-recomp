@@ -61,8 +61,8 @@ typedef struct {
 } FstEntry;
 
 static void print_usage(void) {
-    printf("usage: dolrecomp.exe extract [options] <image.iso|image.wbfs> <output-dir>\n");
-    printf("       dolrecomp.exe extract --info <image.iso|image.wbfs>\n");
+    printf("usage: dolrecomp.exe extract [options] <image.iso|image.gcm|image.wbfs> <output-dir>\n");
+    printf("       dolrecomp.exe extract --info <image.iso|image.gcm|image.wbfs>\n");
     printf("\n");
     printf("options:\n");
     printf("  --info             print basic image info\n");
@@ -71,7 +71,7 @@ static void print_usage(void) {
     printf("  --wit <path>       path to wit or wit.exe\n");
     printf("  --help, -h         show this help\n");
     printf("\n");
-    printf("supported inputs: .iso, .wbfs\n");
+    printf("supported inputs: .iso, .gcm, .wbfs\n");
     printf("native support: GameCube ISO filesystem extraction\n");
     printf("wit bridge: Wii ISO and WBFS extraction\n");
 }
@@ -106,7 +106,7 @@ static const char* path_extension(const char* path) {
 }
 
 static int is_iso_path(const char* path) {
-    return ascii_ieq(path_extension(path), ".iso");
+    return ascii_ieq(path_extension(path), ".iso") || ascii_ieq(path_extension(path), ".gcm");
 }
 
 static int is_wbfs_path(const char* path) {
@@ -236,6 +236,7 @@ static int join_path(char* out, size_t out_size, const char* a, const char* b) {
            strlen(out) < out_size;
 }
 
+#ifndef DOLRECOMP_NO_COMMANDS
 static int local_wit_path(char* out, size_t out_size) {
     char bin_dir[MAX_PATH_BUF];
 
@@ -248,6 +249,7 @@ static int local_wit_path(char* out, size_t out_size) {
     return join_path(out, out_size, "extern/wit", WIT_EXE_NAME) &&
            file_exists(out);
 }
+#endif
 
 static void sanitize_component(char* out, size_t out_size, const char* in) {
     size_t w = 0;
@@ -580,6 +582,7 @@ static int print_native_info(const char* path) {
     return 1;
 }
 
+#ifndef DOLRECOMP_NO_COMMANDS
 static char* quote_arg(const char* arg) {
     size_t len = strlen(arg);
     size_t cap = len * 4 + 3;
@@ -690,6 +693,7 @@ static ExtractResult extract_with_wit(const Options* opts) {
     }
     return EXTRACT_OK;
 }
+#endif
 
 static int parse_options(int argc, char** argv, Options* opts) {
     memset(opts, 0, sizeof(*opts));
@@ -754,7 +758,7 @@ int disc_extract_main(int argc, char** argv) {
         return parsed == 0 ? 0 : 1;
 
     if (!is_supported_image_path(opts.input_path)) {
-        fprintf(stderr, "unsupported format: only .iso and .wbfs are supported\n");
+        fprintf(stderr, "unsupported format: only .iso, .gcm and .wbfs are supported\n");
         return 1;
     }
 
@@ -762,14 +766,18 @@ int disc_extract_main(int argc, char** argv) {
         return print_native_info(opts.input_path) ? 0 : 1;
 
     ExtractResult result = EXTRACT_UNSUPPORTED;
+#ifndef DOLRECOMP_NO_COMMANDS
     if (opts.prefer_wit && !opts.native_only)
         result = extract_with_wit(&opts);
+#endif
 
     if (result == EXTRACT_UNSUPPORTED)
         result = extract_gamecube_iso_native(&opts);
 
+#ifndef DOLRECOMP_NO_COMMANDS
     if (result == EXTRACT_UNSUPPORTED && !opts.native_only)
         result = extract_with_wit(&opts);
+#endif
 
     return result == EXTRACT_OK ? 0 : 1;
 }

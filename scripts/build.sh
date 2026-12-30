@@ -26,7 +26,8 @@ if [ "$SYSTEM" = linux ]; then
   cmake --build $M/build --target moderngekko-run moderngekko-port s2pets-setup
 else
   export PKG_CONFIG_LIBDIR=/usr/x86_64-w64-mingw32/lib/pkgconfig
+  export SOURCE_DATE_EPOCH=1798588800
   cmake -S $M -B build/win-runtime "${options[@]}" -DENABLE_CUBEB=ON -DUSE_SYSTEM_LIBS=OFF \
     -DCMAKE_TOOLCHAIN_FILE="$ROOT/scripts/windows.cmake"
-  cmake --build build/win-runtime --target moderngekko-run moderngekko-port dolrecomp s2pets-setup
+  cmake --build build/win-runtime --target moderngekko-run s2pets-setup
 fi

@@ -61,7 +61,7 @@ step 1 "Checking the disc"
 if [ -n "$DISC" ]; then
   [ -r "$DISC" ] || fail "This file can't be read: $DISC"
   id=$(head -c 6 "$DISC" | tr -d '\0')
-  [ "$id" = G4OE69 ] || fail "This is not The Sims 2: Pets for GameCube (USA). The image has to be an .iso with the ID G4OE69."
+  [ "$id" = G4OE69 ] || fail "This is not The Sims 2: Pets for GameCube (USA). The image has to be an .iso or .gcm with the ID G4OE69."
 fi
 for f in "$RECOMPILER" "$PORT" "$TOOLS/bin/clang"; do [ -x "$f" ] || fail "A part of this program is missing: $f"; done
 for f in "$PATCHES" "$ROOT/scripts/linux/game.profdata"; do [ -f "$f" ] || fail "A part of this program is missing: $f"; done

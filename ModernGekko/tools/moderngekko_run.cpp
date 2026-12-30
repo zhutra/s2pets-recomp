@@ -1,4 +1,7 @@
 #include "cache_affinity.hpp"
+#if defined(__MINGW32__)
+#include "game_prepare.hpp"
+#endif
 #include "frontend_config.hpp"
 #include "dol_patch.hpp"
 #include "moderngekko/game.hpp"
@@ -16,6 +19,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -457,6 +461,10 @@ void PinProcessToLargestCache() {
 
 int main(int argc, char **argv) {
   try {
+#if defined(__MINGW32__)
+    if (argc > 1 && std::string_view(argv[1]) == "--prepare")
+      return s2pets::PrepareGame(argc - 2, argv + 2);
+#endif
 #if defined(_WIN32)
     PinProcessToLargestCache();
 #endif
