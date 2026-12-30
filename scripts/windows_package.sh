@@ -6,7 +6,7 @@ E=$ROOT/lib/ModernGekko/vendor/dolphin
 [ ! -e "$OUT" ] || { echo "Already there: $OUT" >&2; exit 1; }
 P=$OUT/program
 mkdir -p "$P"/{engine,buttons,licenses,tools/bin}
-cp -- "$BUILD/The Sims 2 Pets.exe" "$OUT/"
+cp -- "$BUILD/The Sims 2 Pets.exe" "$ROOT/recomplauncher.json" "$OUT/"
 cp -- "$BUILD/moderngekko-run.exe" "$P/"
 cp -r -- "$BUILD/system" "$P/"
 cp -- "$ROOT/scripts/linux/game.profdata" "$P/"

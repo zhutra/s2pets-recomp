@@ -7,20 +7,36 @@ Play TS2 Pets on Linux.
                                       The first start asks for your disc image and builds it.
   scripts/run_linux.sh --4:3          switch to the original 4:3 picture (also in the menu)
   scripts/run_linux.sh --widescreen   switch back to 16:9, the default
+  scripts/run_linux.sh --game=<disc>  use this disc image for the first start instead of asking
 Any other option is passed on to moderngekko-run.
 Saves and settings: play/ in this clone (S2PETS_USER_DIR overrides). Window size/fullscreen: play/config.ini
 HELP
 }
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 RUN=$ROOT/lib/ModernGekko/build/moderngekko-run
+DATA=${S2PETS_DATA:-}
+if [ -n "${RECOMPLAUNCHER_DATA:-}" ]; then DATA=$RECOMPLAUNCHER_DATA
+elif [ "${RECOMPLAUNCHER:-}" = 1 ]; then DATA=$ROOT/recompdata
+fi
+if [ -n "$DATA" ]; then
+  mkdir -p "$DATA/play" "$DATA/cache/game"
+  DATA=$(cd "$DATA" && pwd)
+  [ -e "$DATA/play/Cache" ] || ln -sfn ../cache/game "$DATA/play/Cache"
+  if [ "${RECOMPLAUNCHER:-}" = 1 ] || [ -n "${RECOMPLAUNCHER_DATA:-}" ]; then export XDG_CACHE_HOME=$DATA/cache; fi
+  S2PETS_USER_DIR=$DATA/play
+  S2PETS_GAME_DIR=$DATA/extracted/G4OE69
+  S2PETS_MODULE=$DATA/build/play/gG4OE69_recomp.so
+  S2PETS_WORK_DIR=$DATA/build/setup
+fi
 MODULE=${S2PETS_MODULE:-$ROOT/build/play/gG4OE69_recomp.so}
 GAME=${S2PETS_GAME_DIR:-$ROOT/extracted/G4OE69}
 USER_DIR=${S2PETS_USER_DIR:-$ROOT/play}
-wide= args=()
+wide= disc= args=()
 for a in "$@"; do
   case $a in
     --widescreen) wide=1 ;;
     --4:3) wide=0 ;;
+    --game=*) disc=$(realpath -ms -- "${a#--game=}") ;;
     -h|--help) usage; exit 0 ;;
     *) args+=("$a") ;;
   esac
@@ -88,7 +104,7 @@ fi
 if [ ! -f "$MODULE" ] || [ ! -f "$GAME/sys/main.dol" ]; then
   setup=("${launch[@]}" "S2PETS_SYSTEM_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" "S2PETS_ROOT=$ROOT" "S2PETS_USER_DIR=$USER_DIR" "S2PETS_GAME_DIR=$GAME" "S2PETS_MODULE=$MODULE"
     ${S2PETS_WORK_DIR:+"S2PETS_WORK_DIR=$S2PETS_WORK_DIR"}
-    "$ROOT/lib/ModernGekko/build/s2pets-setup")
+    "$ROOT/lib/ModernGekko/build/s2pets-setup" ${disc:+"--game=$disc"})
   rc=0; "${setup[@]}" || rc=$?
   if [ $rc = 2 ]; then exit 0; fi
   [ $rc = 0 ] || exit 1

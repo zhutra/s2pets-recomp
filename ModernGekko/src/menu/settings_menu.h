@@ -15,7 +15,7 @@ struct Settings
   int button_images = 0;
 };
 
-const Settings& Start(const std::string& path, const std::string& frontend_config, bool fullscreen);
+const Settings& Start(const std::string& path, const std::string& frontend_config, bool& fullscreen);
 void ApplyNow();
 void Stop();
 }

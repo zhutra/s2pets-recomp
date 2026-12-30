@@ -222,7 +222,8 @@ private:
     std::string end = ToUtf8(file.extension());
     for (char& c : end)
       c = char(c >= 'A' && c <= 'Z' ? c + 32 : c);
-    return end == ".iso" || end == ".gcm";
+    return end == ".iso" || end == ".gcm" || end == ".rvz" || end == ".gcz" || end == ".wia" ||
+           end == ".ciso";
   }
 
   static bool IsHidden(const path& file)

@@ -1,6 +1,8 @@
 #include "cache_affinity.hpp"
 #if defined(__MINGW32__)
 #include "game_prepare.hpp"
+#elif !defined(_WIN32)
+#include "game_disc.hpp"
 #endif
 #include "frontend_config.hpp"
 #include "dol_patch.hpp"
@@ -464,6 +466,9 @@ int main(int argc, char **argv) {
 #if defined(__MINGW32__)
     if (argc > 1 && std::string_view(argv[1]) == "--prepare")
       return s2pets::PrepareGame(argc - 2, argv + 2);
+#elif !defined(_WIN32)
+    if (argc > 1 && std::string_view(argv[1]) == "--prepare")
+      return s2pets::DiscCommand(argc - 2, argv + 2) == 0 ? 0 : 1;
 #endif
 #if defined(_WIN32)
     PinProcessToLargestCache();

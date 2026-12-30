@@ -1,6 +1,7 @@
 #include "game_prepare.hpp"
 
 #include "game_code.hpp"
+#include "game_disc.hpp"
 #include "game_translate.h"
 
 #include <algorithm>
@@ -14,8 +15,8 @@ namespace s2pets
 int PrepareGame(int argc, char** argv)
 {
   const std::string_view step = argc > 0 ? argv[0] : "";
-  if (step == "extract" && argc == 3)
-    return s2pets_extract_disc(argv[1], argv[2]);
+  if (const int done = DiscCommand(argc, argv); done >= 0)
+    return done;
   if (step == "translate" && argc == 4)
     return s2pets_translate_game(argv[1], argv[2], unsigned(std::max(1, std::atoi(argv[3]))));
 

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "zhutra/s2pets-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your disc image (.iso, .gcm, .rvz, .gcz, .wia or .ciso) of the USA GameCube release, G4OE69.",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["iso", "gcm", "rvz", "gcz", "wia", "ciso"] }],
+      "check": { "ids": ["G4OE69"] },
+      "dumps": [{ "name": "USA", "size": 1459978240, "crc32": "be2b127c" }]
+    }
+  ],
+  "start": {
+    "program": ["TS2-Pets-Recompiled-Linux-x86_64.AppImage", "The Sims 2 Pets.sh", "The Sims 2 Pets.exe"],
+    "args": ["--game={input:game}"],
+    "opens": "game"
+  },
+  "config": [
+    { "id": "main", "format": "ini", "file": [{ "path": "{data}/play/settings.ini" }] }
+  ],
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Display Mode",
+      "help": "Alt+Enter switches between the window and the full screen.",
+      "choices": [
+        { "label": "Windowed", "set": { "display_mode": "0" } },
+        { "label": "Borderless", "set": { "display_mode": "1" } },
+        { "label": "Fullscreen", "set": { "display_mode": "2" } }
+      ],
+      "defaults": { "display_mode": "1" }
+    },
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "help": "How sharp the game is drawn. Lower it if the game slows down.",
+      "choices": [
+        { "label": "Original", "set": { "resolution": "1" } },
+        { "label": "720p", "set": { "resolution": "2" } },
+        { "label": "1080p", "set": { "resolution": "3" } },
+        { "label": "1440p", "set": { "resolution": "4" } },
+        { "label": "4K", "set": { "resolution": "6" } }
+      ],
+      "defaults": { "resolution": "3" }
+    },
+    {
+      "id": "aspect_ratio",
+      "label": "Aspect Ratio",
+      "help": "16:9 shows more of the world on both sides. 4:3 is the original picture.",
+      "choices": [
+        { "label": "16:9", "set": { "aspect_16_9": "1" } },
+        { "label": "4:3", "set": { "aspect_16_9": "0" } }
+      ],
+      "defaults": { "aspect_16_9": "1" }
+    },
+    {
+      "id": "antialiasing",
+      "label": "Antialiasing",
+      "help": "Smooths jagged edges. Higher values need a faster graphics chip.",
+      "choices": [
+        { "label": "Off", "set": { "antialiasing": "1" } },
+        { "label": "2x", "set": { "antialiasing": "2" } },
+        { "label": "4x", "set": { "antialiasing": "4" } },
+        { "label": "8x", "set": { "antialiasing": "8" } }
+      ],
+      "defaults": { "antialiasing": "1" }
+    },
+    {
+      "id": "fps_60",
+      "label": "60 FPS",
+      "help": "On: the game's normal speed. Off: no limit, so the whole game runs faster.",
+      "choices": [
+        { "label": "On", "set": { "fps_60": "1" } },
+        { "label": "Off", "set": { "fps_60": "0" } }
+      ],
+      "defaults": { "fps_60": "1" }
+    },
+    {
+      "id": "intro_movies",
+      "label": "Intro Movies",
+      "help": "Play the movies when the game starts.",
+      "choices": [
+        { "label": "On", "set": { "intro_movies": "1" } },
+        { "label": "Off", "set": { "intro_movies": "0" } }
+      ],
+      "defaults": { "intro_movies": "1" }
+    },
+    {
+      "id": "controller_style",
+      "label": "Controller Style",
+      "help": "The buttons shown in the game's instructions. Auto shows Xbox buttons with an Xbox controller, and GameCube buttons otherwise.",
+      "choices": [
+        { "label": "Auto", "set": { "button_images": "0" } },
+        { "label": "Xbox", "set": { "button_images": "2" } },
+        { "label": "GameCube", "set": { "button_images": "1" } }
+      ],
+      "defaults": { "button_images": "0" }
+    }
+  ],
+  "saves": ["{data}/play/GC"],
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.0" } },
+    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.0" } },
+    "minimum": {
+      "cpu": "64-bit Intel or AMD processor",
+      "gpu": "Graphics card with Vulkan",
+      "storage": "≈ 3 GB"
+    }
+  }
+}

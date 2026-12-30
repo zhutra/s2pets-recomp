@@ -659,6 +659,13 @@ if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME AND NOT IOS)
         endif()
     endif()
 
+    if(NOT WIN32)
+        target_sources(moderngekko-run PRIVATE tools/game_disc.cpp)
+        target_include_directories(moderngekko-run PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/dolphin/Source/Core")
+        target_link_libraries(moderngekko-run PRIVATE discio)
+    endif()
+
     add_executable(moderngekko-port
         tools/moderngekko_port.cpp
         tools/game_code.cpp
@@ -691,11 +698,11 @@ if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME AND NOT IOS)
 
     if(MINGW)
         enable_language(RC)
-        add_library(s2pets_prepare STATIC tools/game_prepare.cpp tools/game_code.cpp tools/game_translate.c
-            vendor/dolphin/DolRecomp/src/frontend/container/disc_extract.c)
+        add_library(s2pets_prepare STATIC tools/game_prepare.cpp tools/game_code.cpp tools/game_disc.cpp tools/game_translate.c)
         target_compile_features(s2pets_prepare PRIVATE cxx_std_23)
-        target_compile_definitions(s2pets_prepare PRIVATE DOLRECOMP_NO_COMMANDS=1)
-        target_link_libraries(s2pets_prepare PRIVATE dr_app)
+        target_include_directories(s2pets_prepare PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/dolphin/Source/Core")
+        target_link_libraries(s2pets_prepare PRIVATE dr_app discio)
         target_link_libraries(moderngekko-run PRIVATE s2pets_prepare)
         foreach(_program moderngekko-run s2pets-setup)
             target_sources(${_program} PRIVATE
@@ -713,8 +720,8 @@ if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME AND NOT IOS)
             configure_file(tools/windows_version.rc.in "${CMAKE_CURRENT_BINARY_DIR}/${target}_version.rc" @ONLY)
             target_sources(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/${target}_version.rc")
         endfunction()
-        s2pets_version(s2pets-setup 1.1.4 "The Sims 2 Pets" "TS2 Pets: Recompiled - first start and launcher")
-        s2pets_version(moderngekko-run 1.1.4 "moderngekko-run" "TS2 Pets: Recompiled - game")
+        s2pets_version(s2pets-setup 1.2.0 "The Sims 2 Pets" "TS2 Pets: Recompiled - first start and launcher")
+        s2pets_version(moderngekko-run 1.2.0 "moderngekko-run" "TS2 Pets: Recompiled - game")
     endif()
 endif()
 

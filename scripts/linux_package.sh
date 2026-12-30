@@ -24,5 +24,8 @@ cp -r -- $E/GXRuntime/src/core "$OUT/$E/GXRuntime/src/"
 cp -- $E/module-template/module_export.c $E/module-template/module.exports "$OUT/$E/module-template/"
 cp -- $E/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompABI.h "$OUT/$E/Source/Core/Core/PowerPC/StaticRecomp/"
 
+GLIBC=$(find "$OUT" -type f -not -path '*/sysroot/*' -exec grep -aohE 'GLIBC_2\.[0-9]+' {} + | sort -uV | tail -1)
+sed "s/\"glibc\": \"[0-9.]*\"/\"glibc\": \"${GLIBC#GLIBC_}\"/" recomplauncher.json > "$OUT/recomplauncher.json"
+
 scripts/licenses.sh linux "$OUT/licenses"
 du -sh "$OUT"

@@ -3,16 +3,9 @@
 #include "app/cli.h"
 #include "app/paths.h"
 #include "app/pipeline.h"
-#include "frontend/container/disc_extract.h"
 #include "frontend/container/dol.h"
 
 #include <stdio.h>
-
-int s2pets_extract_disc(const char* image, const char* output)
-{
-  char* arguments[] = {"extract", "--native-only", (char*)image, (char*)output, NULL};
-  return disc_extract_main(4, arguments);
-}
 
 int s2pets_translate_game(const char* program, const char* output, unsigned jobs)
 {

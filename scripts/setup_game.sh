@@ -13,6 +13,8 @@ DOL_SHA256=52f29ee05b2441da3fcae2e0044347c71a343950052ed49cf3628666c466de60
 FILES_SHA256=662e296996f68415280bf9df7b8e96e26f5b13f0d102d446d2b664453c61da91
 RECOMPILER=$ROOT/build/dolrecomp-fixed/dolrecomp
 PORT=$ROOT/lib/ModernGekko/build/moderngekko-port
+RUN=$ROOT/lib/ModernGekko/build/moderngekko-run
+RUN_LIBS=$(dirname "$MODULE")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 PATCHES=$ROOT/lib/ModernGekko/build/system/GameSettings/G4OE69.ini
 ENGINE=$ROOT/lib/ModernGekko/vendor/dolphin
 
@@ -58,13 +60,11 @@ DISC=${1:-}
 [ -n "$DISC" ] || [ -f "$GAME/sys/main.dol" ] || { echo "usage: setup_game.sh <disc image>" >&2; exit 1; }
 
 step 1 "Checking the disc"
-if [ -n "$DISC" ]; then
-  [ -r "$DISC" ] || fail "This file can't be read: $DISC"
-  id=$(head -c 6 "$DISC" | tr -d '\0')
-  [ "$id" = G4OE69 ] || fail "This is not The Sims 2: Pets for GameCube (USA). The image has to be an .iso or .gcm with the ID G4OE69."
-fi
-for f in "$RECOMPILER" "$PORT" "$TOOLS/bin/clang"; do [ -x "$f" ] || fail "A part of this program is missing: $f"; done
+for f in "$RECOMPILER" "$PORT" "$RUN" "$TOOLS/bin/clang"; do [ -x "$f" ] || fail "A part of this program is missing: $f"; done
 for f in "$PATCHES" "$ROOT/scripts/linux/game.profdata"; do [ -f "$f" ] || fail "A part of this program is missing: $f"; done
+if [ -n "$DISC" ]; then
+  LD_LIBRARY_PATH=$RUN_LIBS "$RUN" --prepare check "$DISC" || fail "This file can't be read: $(basename "$DISC")"
+fi
 TOOL_PID=$WORK/tool.pid
 tool() {
   setsid bash -c 'echo $$ > "$0"; exec "$@"' "$TOOL_PID" "$@" </dev/null 9>&- &
@@ -103,7 +103,7 @@ else
   while sleep 1; do
     mb=$(du -sm "$part" 2>/dev/null | cut -f1); echo "::progress $((${mb:-0} * 100 / 1010))"
   done 9>&- & meter=$!
-  tool env "LD_LIBRARY_PATH=$TOOLS/lib" "$RECOMPILER" extract "$DISC" "$part"; rc=$?
+  tool env "LD_LIBRARY_PATH=$RUN_LIBS" "$RUN" --prepare extract "$DISC" "$part"; rc=$?
   kill $meter 2>/dev/null
   all=$(cd "$part" 2>/dev/null && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
   if [ $rc != 0 ] || [ "$all" != "$FILES_SHA256" ]; then

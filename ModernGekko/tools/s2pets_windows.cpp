@@ -427,6 +427,8 @@ void Builder::Build(const Places& places, const fs::path& disc)
       throw Failure{"A part of this program is missing: " + Utf8(part)};
   }
   std::error_code ec;
+  if (!disc.empty() && Run({runner.wstring(), L"--prepare", L"check", disc.wstring()}, true) != 0)
+    throw Failure{"This file can't be read: " + Utf8(disc.filename())};
   fs::create_directories(places.work, ec);
   if (ec)
     throw Failure{"Can't write to this folder: " +

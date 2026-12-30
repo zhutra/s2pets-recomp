@@ -29,49 +29,11 @@ namespace
 using namespace s2pets;
 
 constexpr const char* TITLE = "The Sims 2: Pets";
-constexpr const char* DISC_ID = "G4OE69";
 
 fs::path FromEnvironment(const char* name, const fs::path& otherwise)
 {
   const char* const value = std::getenv(name);
   return value && *value ? fs::path(value) : otherwise;
-}
-
-std::string CheckDisc(const fs::path& image)
-{
-  std::error_code ec;
-  const std::uint64_t size = fs::file_size(image, ec);
-  std::ifstream in(image, std::ios::binary);
-  std::vector<unsigned char> head(0x440);
-  const auto read = [&](std::uint64_t at, std::vector<unsigned char>& to) {
-    in.clear();
-    in.seekg(std::streamoff(at));
-    return bool(in.read(reinterpret_cast<char*>(to.data()), std::streamsize(to.size())));
-  };
-  const auto u32 = [](const std::vector<unsigned char>& from, size_t at) {
-    return std::uint32_t(from[at]) << 24 | from[at + 1] << 16 | from[at + 2] << 8 | from[at + 3];
-  };
-  if (ec || !in)
-    return "This file can't be read.";
-  if (!read(0, head) || std::memcmp(head.data(), DISC_ID, 6) != 0 || u32(head, 0x1c) != 0xc2339f3d)
-    return "This is not the right disc.";
-
-  const std::string damaged = "This file is damaged or incomplete.";
-  const std::uint32_t table_at = u32(head, 0x424), table_size = u32(head, 0x428);
-  if (table_size < 12 || table_size > 16 * 1024 * 1024 || std::uint64_t(table_at) + table_size > size)
-    return damaged;
-  std::vector<unsigned char> table(table_size);
-  if (!read(table_at, table))
-    return damaged;
-  const std::uint64_t entries = u32(table, 8);
-  if (entries * 12 > table_size)
-    return damaged;
-  for (size_t i = 1; i < entries; ++i)
-  {
-    if (table[i * 12] == 0 && std::uint64_t(u32(table, i * 12 + 4)) + u32(table, i * 12 + 8) > size)
-      return damaged;
-  }
-  return {};
 }
 
 #ifndef _WIN32
@@ -257,8 +219,15 @@ constexpr Step STEPS[] = {{0, 0, "Checking your disc image"},
                           {2, 100, "Building the game"}};
 }
 
-int main(int, char**)
+int main(int argc, char** argv)
 {
+  std::error_code ec;
+  fs::path given;
+  for (int i = 1; i < argc; ++i)
+  {
+    if (const std::string argument = argv[i]; argument.starts_with("--game=") && argument.size() > 7)
+      given = fs::absolute(fs::path(std::u8string(argument.begin() + 7, argument.end())), ec);
+  }
 #ifdef _WIN32
   if (!s2pets::EnterProgramFolder())
     return 1;
@@ -272,7 +241,6 @@ int main(int, char**)
   const fs::path user = FromEnvironment("S2PETS_USER_DIR", root / "play");
   const fs::path game = FromEnvironment("S2PETS_GAME_DIR", root / "extracted/G4OE69");
 #endif
-  std::error_code ec;
   fs::create_directories(user, ec);
 
   SDL_SetAppMetadata(TITLE, nullptr, "s2pets-recomp");
@@ -324,7 +292,8 @@ int main(int, char**)
   Child child;
 #endif
   View view;
-  std::string error;
+  std::string error, wrong;
+  fs::path chosen;
   bool building = false, ready = false;
   size_t step = 0;
   Browser browser;
@@ -337,7 +306,7 @@ int main(int, char**)
   };
   const auto ask = [&](const std::string& heading) {
     view = {heading,
-            "Your own disc image (.iso or .gcm) of The Sims 2: Pets for GameCube, USA version.",
+            "Your own disc image (.iso, .gcm, .rvz, .gcz, .wia or .ciso) of The Sims 2: Pets for GameCube, USA version.",
             "It is only read and stays where it is. Once the game has started, you don't need it any more.",
             -1, "Select disc"};
   };
@@ -345,6 +314,8 @@ int main(int, char**)
     view = {STEPS[0].heading,
             "This happens only the first time. You can keep using the computer.",
             "The game starts by itself when this is done.", 0};
+    chosen = image;
+    step = 0;
 #ifdef _WIN32
     child.Start(places, image);
     building = true;
@@ -365,8 +336,8 @@ int main(int, char**)
     else
       browser.Open();
   };
-  if (is_copied())
-    build({});
+  if (is_copied() || !given.empty())
+    build(is_copied() ? fs::path() : given);
   else
     ask("Select your disc image");
 
@@ -377,12 +348,8 @@ int main(int, char**)
   int held = 0, stick = 0;
   Uint64 repeat_at = 0;
   const auto picked = [&](const fs::path& image) {
-    if (image.empty())
-      return;
-    if (const std::string wrong = CheckDisc(image); wrong.empty())
+    if (!image.empty())
       build(image);
-    else
-      ask(ToUtf8(image.filename()) + ": " + wrong);
   };
   const auto go = [&](int by) {
     if (browser.IsOpen())
@@ -423,6 +390,8 @@ int main(int, char**)
       }
       else if (line.starts_with("::error "))
         error = line.substr(8);
+      else if (line.starts_with("::wrong "))
+        wrong = line.substr(8);
       if (!line.starts_with("::progress"))
         log << line << std::endl;
     });
@@ -432,6 +401,11 @@ int main(int, char**)
       ready = *ended == 0;
       if (!ready && error.empty())
         error = "The game could not be built.";
+    }
+    if (!building && !wrong.empty())
+    {
+      ask(ToUtf8(chosen.filename()) + ": " + std::exchange(wrong, {}));
+      error.clear();
     }
     if (!building && !ready && !error.empty())
     {

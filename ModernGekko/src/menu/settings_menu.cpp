@@ -839,7 +839,7 @@ void OnDraw()
 }
 }
 
-const Settings& Start(const std::string& path, const std::string& frontend_config, bool fullscreen)
+const Settings& Start(const std::string& path, const std::string& frontend_config, bool& fullscreen)
 {
   std::lock_guard lock(s_mutex);
   s_path = path;
@@ -848,6 +848,8 @@ const Settings& Start(const std::string& path, const std::string& frontend_confi
   Load();
   if (!s_display_saved)
     Save();
+  else if (const char* const launcher = std::getenv("RECOMPLAUNCHER"); launcher && *launcher == '1')
+    fullscreen = s_now.display != 0;
   else if (!fullscreen)
     s_now.display = 0;
   else if (s_now.display == 0)
